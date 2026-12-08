@@ -18,6 +18,7 @@ import { renderPrepared, trackBasis, trackBuffer } from '../state/renderPrepared
 import type { AiKaraoke } from '../state/useAiKaraoke';
 import type { Action, ProjectState, Range, Screen, TrackKey } from '../state/project';
 import { usePeaks } from '../state/usePeaks';
+import { useNudge } from '../components/NextStep';
 
 interface Props {
   state: ProjectState;
@@ -54,6 +55,7 @@ function splitMarks(edit: EditDecision): number[] {
 }
 
 export function PrepareScreen({ state, dispatch, go, ai }: Props) {
+  const nudge = useNudge();
   const { prep, stems } = state;
   const { edit } = prep;
   const buffer = trackBuffer(state, prep.track);
@@ -465,7 +467,7 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
       <button
         type="button"
         onClick={() => go('export')}
-        className="flex items-center justify-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-lg font-semibold text-ink-950 transition-colors hover:bg-ember-400"
+        className={`flex items-center justify-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-lg font-semibold text-ink-950 transition-colors hover:bg-ember-400 ${nudge('prepared-download')}`}
       >
         <DownloadIcon width={22} height={22} /> Download my {prep.track === 'karaoke' ? 'karaoke' : 'track'}
       </button>

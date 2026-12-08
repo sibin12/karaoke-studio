@@ -39,26 +39,35 @@ export interface AiResult {
 }
 
 /**
- * Rests between the model's ~21 steps. On phones the GPU running the AI also
- * draws the screen, and these gaps are when it gets to redraw.
- * - normal on computers: full speed
- * - normal on phones: short rests
- * - Smooth mode: long rests — the phone stays responsive, the job takes ~2× longer
+ * Smoothness levels: rests between the model's ~21 steps (and between song
+ * chunks). On phones the GPU running the AI also draws the screen, and these
+ * gaps are when it gets to redraw. Higher = smoother device, longer job.
  */
 export interface Rests {
   pieceGapMs: number;
   pauseMs: number;
 }
-export function restsFor(smooth: boolean, isMobile: boolean): Rests {
-  if (smooth) return { pieceGapMs: 120, pauseMs: 300 };
-  return isMobile ? { pieceGapMs: 32, pauseMs: 100 } : { pieceGapMs: 0, pauseMs: 0 };
+export const SMOOTH_LEVELS: Rests[] = [
+  { pieceGapMs: 0, pauseMs: 0 }, // 0: fastest
+  { pieceGapMs: 32, pauseMs: 100 },
+  { pieceGapMs: 64, pauseMs: 150 },
+  { pieceGapMs: 100, pauseMs: 250 }, // 3: default on phones
+  { pieceGapMs: 150, pauseMs: 300 },
+  { pieceGapMs: 250, pauseMs: 400 }, // 5: smoothest
+];
+export const MAX_SMOOTH = SMOOTH_LEVELS.length - 1;
+export const PHONE_DEFAULT_SMOOTH = 3;
+
+export function restsFor(level: number): Rests {
+  return SMOOTH_LEVELS[Math.max(0, Math.min(MAX_SMOOTH, Math.round(level)))]!;
 }
 
-const SMOOTH_KEY = 'karaoke-studio:smooth-mode';
-function readSmooth(): boolean | null {
+const SMOOTH_KEY = 'karaoke-studio:smooth-level';
+function readSmooth(): number | null {
   try {
     const v = localStorage.getItem(SMOOTH_KEY);
-    return v === null ? null : v === '1';
+    const n = v === null ? NaN : Number(v);
+    return Number.isFinite(n) ? Math.max(0, Math.min(MAX_SMOOTH, n)) : null;
   } catch {
     return null;
   }
@@ -88,17 +97,17 @@ export function useAiKaraoke() {
   const [env, setEnv] = useState<EnvironmentReport | null>(null);
   const sep = useRef<Separator | null>(null);
   const lastReady = useRef<Extract<AiStatus, { step: 'ready' }> | null>(null);
-  /** User's choice; null = not chosen yet (default: on for phones). */
-  const [smoothChoice, setSmoothChoice] = useState<boolean | null>(readSmooth);
-  const smooth = smoothChoice ?? env?.isMobile ?? false;
-  const rests = restsFor(smooth, env?.isMobile ?? false);
+  /** User's choice; null = not chosen yet (default: level 3 on phones, 0 on computers). */
+  const [smoothChoice, setSmoothChoice] = useState<number | null>(readSmooth);
+  const smoothLevel = smoothChoice ?? (env?.isMobile ? PHONE_DEFAULT_SMOOTH : 0);
+  const rests = restsFor(smoothLevel);
   const restsRef = useRef(rests);
   restsRef.current = rests;
 
-  const setSmooth = useCallback((on: boolean) => {
-    setSmoothChoice(on);
+  const setSmoothLevel = useCallback((level: number) => {
+    setSmoothChoice(level);
     try {
-      localStorage.setItem(SMOOTH_KEY, on ? '1' : '0');
+      localStorage.setItem(SMOOTH_KEY, String(level));
     } catch {
       // private mode: the choice lasts for this visit only
     }
@@ -232,7 +241,7 @@ export function useAiKaraoke() {
     void precheck();
   }, [precheck]);
 
-  return { status, env, prepare, run, cancel, reset, smooth, setSmooth, estimate };
+  return { status, env, prepare, run, cancel, reset, smoothLevel, setSmoothLevel, estimate };
 }
 
 export type AiKaraoke = ReturnType<typeof useAiKaraoke>;

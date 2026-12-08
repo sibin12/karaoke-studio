@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { NextStepTip, type Tip } from './components/NextStep';
-import { downloadKaraokeWav } from './state/quickDownload';
+import { NudgeProvider, type NudgeTarget } from './components/NextStep';
+import type { AudioFormat } from './lib/ffmpeg/commands';
 import { CloseIcon } from './components/icons';
 import { EditorScreen } from './screens/EditorScreen';
 import { ExportScreen } from './screens/ExportScreen';
@@ -41,38 +41,19 @@ export default function App() {
     closeSource();
   }, [ai, closeSource]);
 
-  // A gentle "what next" tip for people who seem stuck (shown after ~12 s idle).
-  const tip = useMemo<Tip | null>(() => {
-    const working = ['downloading', 'testing', 'processing'].includes(ai.status.step);
-    if (working) return null;
-    if (!state.source) {
-      return { key: 'start', text: 'Start by tapping “Generate Karaoke” and choosing your song or video.' };
-    }
-    if (state.screen === 'karaoke' && !state.stems) {
-      return { key: 'make', text: 'Tap “Start AI Karaoke” to remove the singing from your song.' };
-    }
-    if (state.stems && !downloaded) {
-      return {
-        key: 'download',
-        text: 'Your karaoke is ready. Next: download it.',
-        action: {
-          label: 'Download my karaoke',
-          run: () => void downloadKaraokeWav(state).then(setDownloaded).catch(() => undefined),
-        },
-      };
-    }
-    if (state.stems && downloaded && state.screen !== 'prepare') {
-      return {
-        key: `edit-${downloaded}`,
-        text: 'All done! Want to cut, split or fade the song? You can edit it — or you’re finished.',
-        action: { label: 'Edit my karaoke', run: () => go('prepare') },
-      };
-    }
-    if (state.screen === 'prepare') {
-      return { key: 'prepared', text: 'Happy with your changes? Download your edited karaoke.', action: { label: 'Download', run: () => void downloadKaraokeWav(state).then(setDownloaded).catch(() => undefined) } };
-    }
+  /** Format to preselect when opening the Download screen ("Smaller file?" picks MP3). */
+  const [exportFormat, setExportFormat] = useState<AudioFormat | undefined>(undefined);
+
+  // The obvious next button, highlighted with a running border after ~12 s idle.
+  const nudgeTarget = useMemo<NudgeTarget | null>(() => {
+    if (['downloading', 'testing', 'processing'].includes(ai.status.step)) return null;
+    if (!state.source) return 'generate';
+    if (state.screen === 'karaoke' && !state.stems) return 'start-ai';
+    if (state.screen === 'karaoke' && state.stems) return downloaded ? 'edit' : 'download';
+    if (state.screen === 'prepare') return 'prepared-download';
+    if (state.screen === 'export') return 'export';
     return null;
-  }, [state, ai.status.step, downloaded, go]);
+  }, [state.source, state.screen, state.stems, ai.status.step, downloaded]);
   const cancelAi = ai.cancel;
   // Dev-only: expose state for in-browser debugging and quality checks.
   useEffect(() => {
@@ -82,6 +63,7 @@ export default function App() {
   useEffect(() => () => cancelAi(), [state.source, cancelAi]);
 
   return (
+    <NudgeProvider target={nudgeTarget}>
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-ink-700/70 bg-ink-900 px-3 py-2 sm:px-4">
         <div className="flex items-center gap-2">
@@ -153,15 +135,20 @@ export default function App() {
             downloaded={downloaded}
             onDownloaded={setDownloaded}
             onNewSong={newSong}
+            onOtherFormats={() => {
+              setExportFormat('mp3');
+              go('export');
+            }}
           />
         ) : state.screen === 'prepare' ? (
           <PrepareScreen state={state} dispatch={dispatch} go={go} ai={ai} />
         ) : (
-          <ExportScreen state={state} onDownloaded={setDownloaded} />
+          <ExportScreen state={state} onDownloaded={setDownloaded} initialFormat={exportFormat} />
         )}
       </main>
-      <NextStepTip tip={tip} />
+
     </div>
+    </NudgeProvider>
   );
 }
 

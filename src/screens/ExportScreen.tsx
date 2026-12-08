@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CheckIcon, DownloadIcon } from '../components/icons';
+import { useNudge } from '../components/NextStep';
 import { Button, Field, Hint, Notice, Panel, ProgressBar, Segmented, inputClass } from '../components/ui';
 import { isUnchanged, editedDuration } from '../lib/dsp/edit';
 import {
@@ -42,7 +43,17 @@ const FORMATS: { value: AudioFormat; title: string; tag?: string; text: string }
   { value: 'm4a', title: 'M4A (AAC)', text: 'Compressed, like MP3. Works well on iPhone and Apple devices.' },
 ];
 
-export function ExportScreen({ state, onDownloaded }: { state: ProjectState; onDownloaded?: (filename: string) => void }) {
+export function ExportScreen({
+  state,
+  onDownloaded,
+  initialFormat,
+}: {
+  state: ProjectState;
+  onDownloaded?: (filename: string) => void;
+  /** Format to start with (e.g. MP3 when the user asked for a smaller file). */
+  initialFormat?: AudioFormat;
+}) {
+  const nudge = useNudge();
   const source = state.source!;
   const { stems, prep } = state;
   const isVideo = source.format.kind === 'video';
@@ -51,7 +62,7 @@ export function ExportScreen({ state, onDownloaded }: { state: ProjectState; onD
 
   const [kind, setKind] = useState<Kind>('audio');
   const [choice, setChoice] = useState<AudioChoice>(prepared ? 'prepared' : stems ? 'karaoke' : 'original');
-  const [format, setFormat] = useState<AudioFormat>('wav');
+  const [format, setFormat] = useState<AudioFormat>(initialFormat ?? 'wav');
   const [bitDepth, setBitDepth] = useState<16 | 24>(16);
   const [bitrate, setBitrate] = useState(320);
   const [container, setContainer] = useState<VideoContainer>('mp4');
@@ -340,7 +351,7 @@ export function ExportScreen({ state, onDownloaded }: { state: ProjectState; onD
               type="button"
               onClick={run}
               disabled={blocked}
-              className="flex items-center justify-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-lg font-semibold text-ink-950 transition-colors hover:bg-ember-400 disabled:bg-ink-700 disabled:text-ink-400"
+              className={`flex items-center justify-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-lg font-semibold text-ink-950 transition-colors hover:bg-ember-400 disabled:bg-ink-700 disabled:text-ink-400 ${job.status === 'idle' ? nudge('export') : ''}`}
             >
               <DownloadIcon width={22} height={22} /> Create {filename}
             </button>
@@ -368,7 +379,7 @@ export function ExportScreen({ state, onDownloaded }: { state: ProjectState; onD
               ) : (
                 <audio src={job.result.url} controls className="w-full" />
               )}
-              <Button variant="primary" className="py-2.5 text-base" onClick={() => {
+              <Button variant="primary" className={`py-2.5 text-base ${nudge('export')}`} onClick={() => {
                   downloadBlob(job.result.blob, job.result.filename);
                   onDownloaded?.(job.result.filename);
                 }}>

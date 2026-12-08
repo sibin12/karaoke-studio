@@ -3,7 +3,7 @@ import { CheckIcon, DownloadIcon, MicOffIcon, ScissorsIcon, SparkIcon, WaveIcon 
 import { PlayButton, TimeReadout } from '../components/Transport';
 import { Button, Hint, Notice, Panel, ProgressBar, Segmented, SliderField } from '../components/ui';
 import { Waveform } from '../components/Waveform';
-import { AI_NEEDS, detectMobile, modelVariantFor, type EnvironmentReport } from '../lib/ai/capability';
+import { AI_NEEDS, modelVariantFor, type EnvironmentReport } from '../lib/ai/capability';
 import { MDX_INST_HQ4 } from '../lib/ai/model';
 import { useAbPlayer } from '../lib/audio/useAbPlayer';
 import { DEFAULT_BASIC_OPTIONS, type BasicKaraokeOptions, type ChannelMode } from '../lib/dsp/basicKaraoke';
@@ -11,10 +11,10 @@ import { MONO_WIDTH } from '../lib/dsp/analysis';
 import { formatBytes } from '../lib/media/formats';
 import { basicKaraokeInWorker, analyseInWorker } from '../lib/workers/dspClient';
 import type { Action, ProjectState, Screen, TrackKey } from '../state/project';
-import { restsFor, type AiKaraoke, type AiStatus } from '../state/useAiKaraoke';
+import { MAX_SMOOTH, PHONE_DEFAULT_SMOOTH, restsFor, type AiKaraoke, type AiStatus } from '../state/useAiKaraoke';
 import { usePeaks } from '../state/usePeaks';
 import { downloadKaraokeWav } from '../state/quickDownload';
-import { StepTracker } from '../components/NextStep';
+import { StepTracker, useNudge } from '../components/NextStep';
 
 interface Props {
   state: ProjectState;
@@ -24,6 +24,8 @@ interface Props {
   downloaded: string | null;
   onDownloaded: (filename: string) => void;
   onNewSong: () => void;
+  /** Open the Download screen with a smaller format (MP3) preselected. */
+  onOtherFormats: () => void;
 }
 
 /** The model download this device will get: half-precision on capable GPUs. */
@@ -37,7 +39,7 @@ function minutes(sec: number): string {
   return `${m} minute${m === 1 ? '' : 's'}`;
 }
 
-export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloaded, onNewSong }: Props) {
+export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloaded, onNewSong, onOtherFormats }: Props) {
   const source = state.source!;
   const original = state.audio.status === 'ready' ? state.audio.buffer : null;
   const { stems } = state;
@@ -169,7 +171,9 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
 
       {stems && <ListenCompare state={state} />}
 
-      {stems && <DownloadStep state={state} go={go} downloaded={downloaded} onDownloaded={onDownloaded} onNewSong={onNewSong} />}
+      {stems && (
+        <DownloadStep state={state} go={go} downloaded={downloaded} onDownloaded={onDownloaded} onNewSong={onNewSong} onOtherFormats={onOtherFormats} />
+      )}
 
       <div className="flex flex-col gap-4">
         <MethodCard
@@ -189,8 +193,8 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
             onCancel={ai.cancel}
             onRetry={ai.reset}
             onUseBasic={() => void runBasic()}
-            smooth={ai.smooth}
-            onSmooth={ai.setSmooth}
+            smoothLevel={ai.smoothLevel}
+            onSmoothLevel={ai.setSmoothLevel}
             estimate={ai.estimate}
           />
         </MethodCard>
@@ -348,10 +352,10 @@ function MethodCard({ icon, title, badge, description, active, children }: { ico
 }
 
 function AiPanel({
-  env, status, duration, hasResult, onStart, onConfirm, onCancel, onRetry, onUseBasic, smooth, onSmooth, estimate,
+  env, status, duration, hasResult, onStart, onConfirm, onCancel, onRetry, onUseBasic, smoothLevel, onSmoothLevel, estimate,
 }: {
-  smooth: boolean;
-  onSmooth: (on: boolean) => void;
+  smoothLevel: number;
+  onSmoothLevel: (level: number) => void;
   estimate: AiKaraoke['estimate'];
   env: EnvironmentReport | null;
   status: AiStatus;
@@ -375,6 +379,7 @@ function AiPanel({
     failed: 'Processing failed',
   };
   const label = <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-400">{steps[status.step]}</p>;
+  const nudge = useNudge();
 
   switch (status.step) {
     case 'checking':
@@ -400,11 +405,11 @@ function AiPanel({
             {' '}A quick test runs first to make sure it works on this device.
           </p>
           <AiNeeds env={env} cached={status.cached} />
-          <SmoothToggle smooth={smooth} onSmooth={onSmooth} estimate={estimate} duration={duration} />
+          <SmoothnessControl level={smoothLevel} onLevel={onSmoothLevel} estimate={estimate} duration={duration} isMobile={env?.isMobile ?? false} />
           {status.warnings.length > 0 && (
             <ul className="list-disc space-y-0.5 pl-5 text-xs text-signal-amber">{status.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           )}
-          <Button variant={hasResult ? 'subtle' : 'primary'} className="w-full py-2.5" onClick={onStart}>
+          <Button variant={hasResult ? 'subtle' : 'primary'} className={`w-full py-2.5 ${nudge('start-ai')}`} onClick={onStart}>
             {hasResult ? 'Run AI Karaoke again' : status.cached ? 'Start AI Karaoke' : `Start AI Karaoke · ${formatBytes(downloadSize(env))} one-time download`}
           </Button>
         </div>
@@ -447,10 +452,10 @@ function AiPanel({
               Model ready on your {where}. This song should take about {minutes(est.seconds)}.
             </p>
           )}
-          <SmoothToggle smooth={smooth} onSmooth={onSmooth} estimate={estimate} duration={duration} />
+          <SmoothnessControl level={smoothLevel} onLevel={onSmoothLevel} estimate={estimate} duration={duration} isMobile={env?.isMobile ?? false} />
           {env?.isMobile && <PhoneNotice />}
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={onConfirm}>
+            <Button variant="primary" className={nudge('start-ai')} onClick={onConfirm}>
               {status.performance === 'reduced' ? 'Start anyway' : env?.isMobile ? 'Start on this phone' : 'Start AI Karaoke'}
             </Button>
             {(status.performance === 'reduced' || env?.isMobile) && <Button onClick={onUseBasic}>Use Basic Karaoke instead</Button>}
@@ -472,15 +477,15 @@ function AiPanel({
           <ProgressBar value={frac} />
           {env?.isMobile && (
             <p className="text-xs text-signal-amber">
-              {smooth
-                ? 'Smooth mode is on, so your phone should stay usable. Keep this tab open and the screen on.'
-                : 'Your phone may feel slow or pause for a moment while this runs. Turn on Smooth mode next time to avoid this. Keep this tab open and the screen on.'}
+              {smoothLevel >= PHONE_DEFAULT_SMOOTH
+                ? 'Smoothness is on, so your phone should stay usable. Keep this tab open and the screen on.'
+                : 'Your phone may feel slow or pause for a moment while this runs. A higher smoothness level next time reduces this. Keep this tab open and the screen on.'}
             </p>
           )}
           <div className="flex items-center justify-between text-xs text-ink-400">
             <span>
               {left !== null ? `About ${minutes(left)} left` : 'Starting…'} · on your {status.backend === 'webgpu' ? 'graphics chip' : 'processor'}
-              {smooth ? ' · Smooth mode' : ''}
+              {smoothLevel > 0 ? ` · smoothness ${smoothLevel}` : ''}
             </span>
             <Button variant="ghost" onClick={onCancel}>Cancel</Button>
           </div>
@@ -511,33 +516,64 @@ function AiPanel({
   }
 }
 
-/** Smooth mode: longer rests between AI steps so the device stays responsive. */
-function SmoothToggle({
-  smooth, onSmooth, estimate, duration,
+const SMOOTH_NAMES = ['Off (fastest)', 'Light', 'Gentle', 'Smooth', 'Smoother', 'Smoothest'];
+
+/**
+ * Smoothness: how long the AI rests after each of its steps. Higher keeps a
+ * phone responsive but makes the job take longer.
+ */
+function SmoothnessControl({
+  level, onLevel, estimate, duration, isMobile,
 }: {
-  smooth: boolean;
-  onSmooth: (on: boolean) => void;
+  level: number;
+  onLevel: (level: number) => void;
   estimate: AiKaraoke['estimate'];
   duration: number;
+  isMobile: boolean;
 }) {
-  const on = estimate(duration, restsFor(true, false));
-  const off = estimate(duration, restsFor(false, detectMobile()));
+  const rests = restsFor(level);
+  const here = estimate(duration, rests);
+  const fastest = estimate(duration, restsFor(0));
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-ink-700 bg-ink-900/60 p-3 text-sm">
-      <input type="checkbox" className="mt-1 h-4 w-4 accent-ember-500" checked={smooth} onChange={(e) => onSmooth(e.target.checked)} />
-      <span>
-        <span className="font-medium text-ink-100">Smooth mode</span>
-        <span className="ml-2 rounded-full bg-tide-500/15 px-2 py-px text-[11px] text-tide-300">Recommended on phones</span>
-        <span className="mt-1 block text-ink-300">
-          Takes short breaks while the AI works, so your phone stays responsive. Takes about twice as long.
-          {on && off && (
-            <span className="text-ink-400">
-              {' '}This song: about {minutes(on.seconds)} with Smooth mode, {minutes(off.seconds)} without.
-            </span>
+    <div className="flex flex-col gap-3 rounded-lg border border-ink-700 bg-ink-900/60 p-3 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-medium text-ink-100">
+          Smoothness <span className="font-normal text-ink-300">· {SMOOTH_NAMES[level]}</span>
+          {isMobile && level === PHONE_DEFAULT_SMOOTH && (
+            <span className="ml-2 rounded-full bg-tide-500/15 px-2 py-px text-[11px] text-tide-300">Recommended on phones</span>
           )}
         </span>
-      </span>
-    </label>
+        <span className="font-mono text-xs tabular text-ink-300">
+          {rests.pieceGapMs === 0 ? 'no breaks' : `${rests.pieceGapMs} ms break after each AI step`}
+        </span>
+      </div>
+      <input
+        type="range"
+        className="slider w-full"
+        min={0}
+        max={MAX_SMOOTH}
+        step={1}
+        value={level}
+        onChange={(e) => onLevel(Number(e.target.value))}
+        aria-label="Smoothness level"
+        aria-valuetext={`${SMOOTH_NAMES[level]}, ${rests.pieceGapMs} milliseconds`}
+      />
+      <div className="flex justify-between text-[11px] text-ink-400" aria-hidden="true">
+        <span>Faster · may lag</span>
+        <span>Smoother · takes longer</span>
+      </div>
+      <p className="text-ink-300">
+        The AI takes short breaks so your {isMobile ? 'phone' : 'device'} can keep drawing the screen.
+        {level === 0
+          ? ` No breaks: the fastest, but ${isMobile ? 'your phone may lag or freeze for moments' : 'the screen may stutter on slower devices'} while it works.`
+          : ' Higher levels reduce lag but make the AI take longer.'}
+        {here && fastest && (
+          <span className="text-ink-400">
+            {' '}This song: about {minutes(here.seconds)} at this level{level > 0 ? ` (fastest: ${minutes(fastest.seconds)})` : ''}.
+          </span>
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -669,14 +705,16 @@ function ListenCompare({ state }: { state: ProjectState }) {
 
 /** Step 3: one-click download, then an optional "edit it?" prompt. */
 function DownloadStep({
-  state, go, downloaded, onDownloaded, onNewSong,
+  state, go, downloaded, onDownloaded, onNewSong, onOtherFormats,
 }: {
   state: ProjectState;
   go: (s: Screen) => void;
   downloaded: string | null;
   onDownloaded: (filename: string) => void;
   onNewSong: () => void;
+  onOtherFormats: () => void;
 }) {
+  const nudge = useNudge();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
@@ -693,27 +731,37 @@ function DownloadStep({
     }
   }
 
+  const seconds = state.stems?.instrumental.duration ?? 0;
+  const wavBytes = seconds * 44100 * 2 * 2;
+  const mp3Bytes = (seconds * 320_000) / 8;
+
   if (!downloaded) {
     return (
       <div className="flex flex-col gap-3">
-        <button
-          type="button"
-          onClick={download}
-          disabled={busy}
-          className="flex items-center justify-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-ink-950 transition-colors hover:bg-ember-400 disabled:opacity-70"
-        >
-          <DownloadIcon width={24} height={24} />
-          <span className="text-left">
-            <span className="block text-lg font-semibold">{busy ? 'Preparing your file…' : 'Download my karaoke'}</span>
-            <span className="block text-sm text-ink-900">High-quality WAV — the best choice for competitions</span>
-          </span>
-        </button>
+        <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr]">
+          <button
+            type="button"
+            onClick={download}
+            disabled={busy}
+            className={`flex items-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-ink-950 transition-colors hover:bg-ember-400 disabled:opacity-70 ${nudge('download')}`}
+          >
+            <DownloadIcon width={24} height={24} className="shrink-0" />
+            <span className="text-left">
+              <span className="block text-lg font-semibold">{busy ? 'Preparing your file…' : 'Download my karaoke'}</span>
+              <span className="block text-sm text-ink-900">WAV · best quality for competitions · about {formatBytes(wavBytes)}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={onOtherFormats}
+            className="flex flex-col justify-center gap-1 rounded-xl border-2 border-ink-500 bg-ink-800 px-4 py-3 text-left transition-colors hover:border-ember-400 hover:bg-ink-750"
+          >
+            <span className="text-base font-semibold text-ink-100">Smaller file? Other formats</span>
+            <span className="text-sm text-ink-300">MP3, FLAC, M4A · MP3 is about {formatBytes(mp3Bytes)}</span>
+          </button>
+        </div>
         {error && <Notice tone="error">{error}</Notice>}
         <p className="text-center text-sm text-ink-400">
-          <button type="button" className="text-ink-200 underline underline-offset-2" onClick={() => go('export')}>
-            Other formats (MP3, FLAC…)
-          </button>
-          {' · '}
           <button type="button" className="text-ink-200 underline underline-offset-2" onClick={() => go('prepare')}>
             Edit before downloading (optional)
           </button>
@@ -748,7 +796,7 @@ function DownloadStep({
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => go('prepare')}>
+        <Button variant="primary" className={nudge('edit')} onClick={() => go('prepare')}>
           <ScissorsIcon /> Edit my karaoke
         </Button>
         <Button onClick={() => setFinished(true)}>No thanks, I’m finished</Button>

@@ -85,3 +85,40 @@ input[type='range'].slider::-moz-range-thumb {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* "Next step" highlight: a coloured light running around a button's border. */
+@property --nudge-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+.nudge {
+  position: relative;
+  isolation: isolate;
+}
+.nudge::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  padding: 3px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--nudge-angle),
+    transparent 0deg 200deg,
+    var(--color-ember-400) 260deg,
+    var(--color-signal-amber) 300deg,
+    var(--color-tide-400) 340deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: nudge-spin 1.8s linear infinite;
+  pointer-events: none;
+  z-index: -1;
+}
+@keyframes nudge-spin {
+  to {
+    --nudge-angle: 360deg;
+  }
+}

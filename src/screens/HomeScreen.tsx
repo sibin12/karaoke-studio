@@ -5,6 +5,7 @@ import { ACCEPT_ATTRIBUTE } from '../lib/media/formats';
 import { parseYouTubeId, youTubeEmbedUrl } from '../lib/media/youtube';
 import type { Intent, Screen, Source } from '../state/project';
 import type { ImportResult } from '../state/useProject';
+import { useNudge } from '../components/NextStep';
 
 interface Props {
   source: Source | null;
@@ -18,6 +19,7 @@ interface Props {
 const SCREEN_FOR: Record<Intent, Screen> = { karaoke: 'karaoke', trim: 'prepare', video: 'video' };
 
 export function HomeScreen({ source, onFile, onIntent, go, youtubeId, onYouTube }: Props) {
+  const nudge = useNudge();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -99,6 +101,7 @@ export function HomeScreen({ source, onFile, onIntent, go, youtubeId, onYouTube 
             text="Remove the singer’s voice and keep the music."
             onClick={() => choose('karaoke')}
             disabled={busy}
+            highlight={nudge('generate')}
           />
           <ActionCard
             icon={<ScissorsIcon width={26} height={26} />}
@@ -194,6 +197,7 @@ function ActionCard({
   onClick,
   primary,
   disabled,
+  highlight = '',
 }: {
   icon: ReactNode;
   title: string;
@@ -201,13 +205,14 @@ function ActionCard({
   onClick: () => void;
   primary?: boolean;
   disabled?: boolean;
+  highlight?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`flex min-h-36 flex-col items-start gap-3 rounded-xl border p-5 text-left transition-colors disabled:opacity-60 ${
+      className={`flex min-h-36 flex-col items-start gap-3 rounded-xl border p-5 text-left transition-colors disabled:opacity-60 ${highlight} ${
         primary
           ? 'border-ember-500/60 bg-ember-500 text-ink-950 hover:bg-ember-400'
           : 'border-ink-600 bg-ink-800 text-ink-100 hover:border-ink-500 hover:bg-ink-750'

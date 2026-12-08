@@ -1,6 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { CheckIcon, CloseIcon } from './icons';
-import { Button } from './ui';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { CheckIcon } from './icons';
 
 /** True once there has been no pointer/keyboard/touch activity for `ms`. */
 export function useIdle(ms: number): boolean {
@@ -22,49 +21,25 @@ export function useIdle(ms: number): boolean {
   return idle;
 }
 
-export interface Tip {
-  /** Changes when the situation changes, so a dismissed tip can return later. */
-  key: string;
-  text: string;
-  action?: { label: string; run: () => void };
+/** The button that is the obvious next step right now. */
+export type NudgeTarget = 'generate' | 'start-ai' | 'download' | 'edit' | 'prepared-download' | 'export';
+
+const NudgeContext = createContext<NudgeTarget | null>(null);
+
+/**
+ * Highlights the next-step button with a coloured light running around its
+ * border — only after a while without activity, so it never distracts
+ * someone who knows what they are doing.
+ */
+export function NudgeProvider({ target, children }: { target: NudgeTarget | null; children: ReactNode }) {
+  const idle = useIdle(12_000);
+  return <NudgeContext.Provider value={idle ? target : null}>{children}</NudgeContext.Provider>;
 }
 
-/** A gentle "what to do next" tip that appears after a while without activity. */
-export function NextStepTip({ tip }: { tip: Tip | null }) {
-  const idle = useIdle(12_000);
-  const [dismissed, setDismissed] = useState<string | null>(null);
-  if (!tip || !idle || dismissed === tip.key) return null;
-  return (
-    <div
-      role="status"
-      className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl items-center gap-3 rounded-xl border border-ember-400/50 bg-ink-800 px-4 py-3 text-sm text-ink-100 shadow-2xl sm:bottom-5"
-    >
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ember-500/15 text-ember-300">?</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-xs text-ink-400">Not sure what to do next?</span>
-        {tip.text}
-      </span>
-      {tip.action && (
-        <Button
-          variant="primary"
-          onClick={() => {
-            tip.action!.run();
-            setDismissed(tip.key);
-          }}
-        >
-          {tip.action.label}
-        </Button>
-      )}
-      <button
-        type="button"
-        aria-label="Hide tip"
-        onClick={() => setDismissed(tip.key)}
-        className="grid h-7 w-7 shrink-0 place-items-center rounded text-ink-400 hover:text-ink-100"
-      >
-        <CloseIcon width={14} height={14} />
-      </button>
-    </div>
-  );
+/** `nudge('download')` → the running-border class when that button is the next step. */
+export function useNudge(): (key: NudgeTarget) => string {
+  const active = useContext(NudgeContext);
+  return (key) => (active === key ? 'nudge' : '');
 }
 
 /** The three main steps: Upload → Make karaoke → Download. */
