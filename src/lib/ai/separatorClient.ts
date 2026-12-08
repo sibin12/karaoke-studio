@@ -83,11 +83,12 @@ export class Separator {
     right: Float32Array,
     sampleRate: number,
     onProgress: (done: number, total: number) => void,
+    pauseMs = 0,
   ): Promise<{ instrumental: [Float32Array, Float32Array]; vocals: [Float32Array, Float32Array] }> {
     if (!this.worker || !this.ready) return Promise.reject(new Error('The AI model is not ready.'));
     const l = left.slice();
     const r = right.slice();
-    return this.request(this.worker, { type: 'separate', left: l, right: r, sampleRate }, [l.buffer, r.buffer], (ev, resolve) => {
+    return this.request(this.worker, { type: 'separate', left: l, right: r, sampleRate, pauseMs }, [l.buffer, r.buffer], (ev, resolve) => {
       if (ev.type === 'progress') onProgress(ev.done, ev.total);
       else if (ev.type === 'result') resolve({ instrumental: ev.instrumental, vocals: ev.vocals });
     });

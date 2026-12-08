@@ -24,7 +24,7 @@ function emit(ev: SeparatorEvent, transfer: Transferable[] = []) {
 ctx.onmessage = async (e: MessageEvent<SeparatorRequest>) => {
   const req = e.data;
   if (req.type === 'prepare') await prepare(req.model, req.runtimeBase, req.preferGpu);
-  else if (req.type === 'separate') await separate(req.left, req.right, req.sampleRate);
+  else if (req.type === 'separate') await separate(req.left, req.right, req.sampleRate, req.pauseMs);
   else if (req.type === 'dispose') {
     await session?.release().catch(() => undefined);
     session = null;
@@ -228,7 +228,7 @@ async function prepare(m: SeparationModel, runtimeBase: string, preferGpu: boole
   }
 }
 
-async function separate(left: Float32Array, right: Float32Array, sampleRate: number) {
+async function separate(left: Float32Array, right: Float32Array, sampleRate: number, pauseMs = 0) {
   const m = model;
   if (!session || !m) {
     emit({ type: 'error', stage: 'separate', message: 'The AI model is not loaded.' });
@@ -246,6 +246,9 @@ async function separate(left: Float32Array, right: Float32Array, sampleRate: num
       const out = await runChunk(readChunk(plan, left, i), readChunk(plan, right, i));
       asm.add(i, out);
       emit({ type: 'progress', done: i + 1, total: plan.starts.length });
+      // On phones the graphics chip also draws the screen: give it a moment
+      // between pieces so the phone stays usable.
+      if (pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
     }
     const [il, ir] = asm.finish() as [Float32Array, Float32Array];
     // UVR scales the model's stem by a per-model compensation factor.

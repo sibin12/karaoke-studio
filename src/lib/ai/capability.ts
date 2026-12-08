@@ -17,6 +17,8 @@ export interface EnvironmentReport {
   crossOriginIsolated: boolean;
   /** Free browser storage in bytes, if the browser reports it. */
   storageFree: number | null;
+  /** Phone or tablet (AI works the device hard; never auto-start there). */
+  isMobile: boolean;
   /** Problems that make AI impossible here. */
   blockers: string[];
   /** Things that will make AI slow or risky. */
@@ -28,6 +30,20 @@ const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 
 
 interface GpuLike {
   requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string; description?: string } } | null>;
+}
+
+/** What the AI needs, shown to users before they start it. */
+export const AI_NEEDS = {
+  ramGb: 1.5,
+  storageMb: 60,
+};
+
+export function detectMobile(): boolean {
+  const uaData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
+  if (uaData?.mobile !== undefined) return uaData.mobile;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
+  // iPadOS reports itself as a Mac; touch support gives it away.
+  return /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 }
 
 export async function inspectEnvironment(modelBytes: number): Promise<EnvironmentReport> {
@@ -68,6 +84,7 @@ export async function inspectEnvironment(modelBytes: number): Promise<Environmen
 
   const blockers: string[] = [];
   const warnings: string[] = [];
+  const isMobile = detectMobile();
   if (!webAssembly) blockers.push('This browser does not support WebAssembly.');
   else if (!simd) blockers.push('This browser lacks WebAssembly SIMD, which the AI engine needs. Update the browser.');
   if (!workers) blockers.push('This browser does not support Web Workers.');
@@ -76,11 +93,17 @@ export async function inspectEnvironment(modelBytes: number): Promise<Environmen
   } else if (deviceMemoryGb !== null && deviceMemoryGb < 4) {
     warnings.push(`This device reports ${deviceMemoryGb} GB of memory. AI processing may fail or slow the device down.`);
   }
-  if (webgpu !== 'available') warnings.push('No GPU acceleration (WebGPU) — the AI will run on the processor, which is much slower.');
+  if (webgpu !== 'available') {
+    warnings.push(
+      isMobile
+        ? 'This phone’s browser can’t use the graphics chip for AI, so it runs on the processor — a full song can take an hour or more. Basic Karaoke or a computer is recommended.'
+        : 'No GPU acceleration (WebGPU) — the AI will run on the processor, which is much slower.',
+    );
+  }
   if (!cacheApi) warnings.push('The model can’t be saved between visits in this browser, so it will download each time.');
   if (storageFree !== null && storageFree < modelBytes * 1.5) {
     warnings.push('Browser storage is nearly full, so the model may not be saved for next time.');
   }
 
-  return { webAssembly, simd, workers, cacheApi, webgpu, gpuDescription, deviceMemoryGb, cores, crossOriginIsolated: self.crossOriginIsolated === true, storageFree, blockers, warnings };
+  return { webAssembly, simd, workers, cacheApi, webgpu, gpuDescription, deviceMemoryGb, cores, crossOriginIsolated: self.crossOriginIsolated === true, storageFree, isMobile, blockers, warnings };
 }

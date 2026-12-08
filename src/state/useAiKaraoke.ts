@@ -34,6 +34,23 @@ export interface AiResult {
   backend: Backend;
 }
 
+/** Pause between pieces on phones, so the screen keeps updating. */
+const PHONE_PAUSE_MS = 250;
+
+interface WakeLockLike {
+  release(): Promise<void>;
+}
+
+/** Keep the screen on while AI runs: a sleeping phone pauses or kills the tab. */
+async function keepScreenOn(): Promise<WakeLockLike | null> {
+  try {
+    const wl = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockLike> } }).wakeLock;
+    return wl ? await wl.request('screen') : null;
+  } catch {
+    return null; // not supported or not allowed; processing still works
+  }
+}
+
 /** A song takes "reduced performance" when processing is slower than this. */
 function classify(estimateSec: number, durationSec: number): 'good' | 'reduced' {
   return estimateSec <= Math.max(90, durationSec * 1.2) ? 'good' : 'reduced';
@@ -114,9 +131,14 @@ export function useAiKaraoke() {
       const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
       const startedAt = performance.now();
       setStatus({ step: 'processing', done: 0, total: 1, startedAt, backend: ready.backend });
+      const wakeLock = await keepScreenOn();
       try {
-        const out = await s.separate(left, right, buffer.sampleRate, (done, total) =>
-          setStatus({ step: 'processing', done, total, startedAt, backend: ready.backend }),
+        const out = await s.separate(
+          left,
+          right,
+          buffer.sampleRate,
+          (done, total) => setStatus({ step: 'processing', done, total, startedAt, backend: ready.backend }),
+          env?.isMobile ? PHONE_PAUSE_MS : 0,
         );
         const result: AiResult = {
           instrumental: toAudioBuffer(out.instrumental, buffer.sampleRate),
@@ -137,9 +159,11 @@ export function useAiKaraoke() {
         sep.current = null;
         setStatus({ step: 'failed', message: (err as Error).message, canRetry: true });
         return null;
+      } finally {
+        void wakeLock?.release().catch(() => undefined);
       }
     },
-    [prepare, precheck],
+    [prepare, precheck, env],
   );
 
   const cancel = useCallback(() => {

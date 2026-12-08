@@ -5,7 +5,8 @@ export type Backend = 'webgpu' | 'wasm';
 export type SeparatorRequest =
   /** runtimeBase: optional override for where ONNX Runtime's .wasm lives ('' = bundled). */
   | { type: 'prepare'; model: SeparationModel; runtimeBase: string; preferGpu: boolean }
-  | { type: 'separate'; left: Float32Array; right: Float32Array; sampleRate: number }
+  /** pauseMs: rest between pieces so a phone's screen can keep updating. */
+  | { type: 'separate'; left: Float32Array; right: Float32Array; sampleRate: number; pauseMs: number }
   | { type: 'dispose' };
 
 export type SeparatorEvent =

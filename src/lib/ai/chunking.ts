@@ -49,12 +49,13 @@ export function readChunk(plan: ChunkPlan, channel: Float32Array, i: number): Fl
 
 /** Accumulates the kept part of each processed chunk with crossfade weights. */
 export class ChunkAssembler {
-  private readonly acc: Float64Array[];
-  private readonly weight: Float64Array;
+  // Float32 is plenty for audio and halves the memory on long songs.
+  private readonly acc: Float32Array[];
+  private readonly weight: Float32Array;
 
   constructor(private readonly plan: ChunkPlan, channels: number) {
-    this.acc = Array.from({ length: channels }, () => new Float64Array(plan.length));
-    this.weight = new Float64Array(plan.length);
+    this.acc = Array.from({ length: channels }, () => new Float32Array(plan.length));
+    this.weight = new Float32Array(plan.length);
   }
 
   add(i: number, processed: readonly Float32Array[]): void {
@@ -75,11 +76,11 @@ export class ChunkAssembler {
     }
   }
 
+  /** Normalises in place and returns the result (no extra copy). */
   finish(): Float32Array[] {
-    return this.acc.map((a) => {
-      const out = new Float32Array(a.length);
-      for (let i = 0; i < a.length; i += 1) out[i] = this.weight[i]! > 0 ? a[i]! / this.weight[i]! : 0;
-      return out;
-    });
+    for (const a of this.acc) {
+      for (let i = 0; i < a.length; i += 1) a[i] = this.weight[i]! > 0 ? a[i]! / this.weight[i]! : 0;
+    }
+    return this.acc;
   }
 }

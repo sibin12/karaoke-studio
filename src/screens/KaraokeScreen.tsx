@@ -3,6 +3,7 @@ import { CheckIcon, DownloadIcon, MicOffIcon, ScissorsIcon, SparkIcon, WaveIcon 
 import { PlayButton, TimeReadout } from '../components/Transport';
 import { Button, Hint, Notice, Panel, ProgressBar, Segmented, SliderField } from '../components/ui';
 import { Waveform } from '../components/Waveform';
+import { AI_NEEDS, type EnvironmentReport } from '../lib/ai/capability';
 import { MDX_INST_HQ4 } from '../lib/ai/model';
 import { useAbPlayer } from '../lib/audio/useAbPlayer';
 import { DEFAULT_BASIC_OPTIONS, type BasicKaraokeOptions, type ChannelMode } from '../lib/dsp/basicKaraoke';
@@ -58,7 +59,8 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
   const autoStarted = useRef<AudioBuffer | null>(null);
   useEffect(() => {
     if (!original || state.stems || autoStarted.current === original) return;
-    if (ai.status.step === 'possible' && ai.status.cached) {
+    // Never on phones: AI works a phone hard, so it only starts when the user chooses it.
+    if (ai.status.step === 'possible' && ai.status.cached && !ai.env?.isMobile) {
       autoStarted.current = original;
       void runAi();
     } else if (ai.status.step === 'unavailable') {
@@ -75,8 +77,8 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
     const current = ai.status;
     const ready = current.step === 'ready' ? current : await ai.prepare(original.duration);
     if (!ready) return;
-    // A long run: stop at "ready" so the user can decide (Start anyway / Basic).
-    if (current.step !== 'ready' && ready.performance === 'reduced') return;
+    // A long run, or any run on a phone: stop at "ready" so the user can decide.
+    if (current.step !== 'ready' && (ready.performance === 'reduced' || ai.env?.isMobile)) return;
     await startAi();
   }
 
@@ -172,6 +174,7 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
           description="Uses AI to separate the singer’s voice from the background instruments. Usually gives much better results than basic vocal reduction."
         >
           <AiPanel
+            env={ai.env}
             status={ai.status}
             duration={original.duration}
             hasResult={state.results.ai !== null}
@@ -336,8 +339,9 @@ function MethodCard({ icon, title, badge, description, active, children }: { ico
 }
 
 function AiPanel({
-  status, duration, hasResult, onStart, onConfirm, onCancel, onRetry, onUseBasic,
+  env, status, duration, hasResult, onStart, onConfirm, onCancel, onRetry, onUseBasic,
 }: {
+  env: EnvironmentReport | null;
   status: AiStatus;
   duration: number;
   hasResult: boolean;
@@ -383,6 +387,7 @@ function AiPanel({
             {status.cached ? ' The AI model is already saved on this device.' : ` The first time, the AI model (${formatBytes(MDX_INST_HQ4.bytes)}) is downloaded and saved for next time.`}
             {' '}A quick test runs first to make sure it works on this device.
           </p>
+          <AiNeeds env={env} cached={status.cached} />
           {status.warnings.length > 0 && (
             <ul className="list-disc space-y-0.5 pl-5 text-xs text-signal-amber">{status.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           )}
@@ -428,9 +433,12 @@ function AiPanel({
               Model ready on your {where}. This song should take about {minutes(status.estimateSec)}.
             </p>
           )}
+          {env?.isMobile && <PhoneNotice />}
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={onConfirm}>{status.performance === 'reduced' ? 'Start anyway' : 'Start AI Karaoke'}</Button>
-            {status.performance === 'reduced' && <Button onClick={onUseBasic}>Use Basic Karaoke instead</Button>}
+            <Button variant="primary" onClick={onConfirm}>
+              {status.performance === 'reduced' ? 'Start anyway' : env?.isMobile ? 'Start on this phone' : 'Start AI Karaoke'}
+            </Button>
+            {(status.performance === 'reduced' || env?.isMobile) && <Button onClick={onUseBasic}>Use Basic Karaoke instead</Button>}
           </div>
         </div>
       );
@@ -447,6 +455,11 @@ function AiPanel({
             <span className="font-mono tabular text-ink-300">{Math.round(frac * 100)}%</span>
           </div>
           <ProgressBar value={frac} />
+          {env?.isMobile && (
+            <p className="text-xs text-signal-amber">
+              Your phone may feel slow or pause for a moment while this runs. Keep this tab open and the screen on.
+            </p>
+          )}
           <div className="flex items-center justify-between text-xs text-ink-400">
             <span>{left !== null ? `About ${minutes(left)} left` : 'Starting…'} · on your {status.backend === 'webgpu' ? 'graphics chip' : 'processor'}</span>
             <Button variant="ghost" onClick={onCancel}>Cancel</Button>
@@ -476,6 +489,47 @@ function AiPanel({
         </div>
       );
   }
+}
+
+/** What AI karaoke needs, in plain words, shown before the user starts it. */
+function AiNeeds({ env, cached }: { env: EnvironmentReport | null; cached: boolean }) {
+  return (
+    <div className="rounded-lg border border-ink-700 bg-ink-900/60 p-3 text-sm">
+      <p className="font-medium text-ink-100">What AI karaoke needs</p>
+      <ul className="mt-2 grid gap-1 text-ink-300 sm:grid-cols-2">
+        <li>
+          <span className="text-ink-400">Free memory (RAM):</span> about {AI_NEEDS.ramGb} GB while it runs
+          {env?.deviceMemoryGb ? ` · this device reports ${env.deviceMemoryGb >= 8 ? '8 GB or more' : `${env.deviceMemoryGb} GB`}` : ''}
+        </li>
+        <li>
+          <span className="text-ink-400">Storage:</span> {cached ? 'already saved' : `about ${AI_NEEDS.storageMb} MB, once`}
+        </li>
+        <li>
+          <span className="text-ink-400">Graphics chip (WebGPU):</span>{' '}
+          {env?.webgpu === 'available' ? 'available — fast' : 'not available — slow, runs on the processor'}
+        </li>
+        <li>
+          <span className="text-ink-400">Time:</span> measured by a quick test before it starts
+        </li>
+      </ul>
+      {env?.isMobile && (
+        <div className="mt-3">
+          <PhoneNotice />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PhoneNotice() {
+  return (
+    <Notice tone="warn">
+      <strong className="font-semibold">On a phone, AI karaoke works the phone very hard.</strong> It may feel slow, get warm, or
+      freeze for a few seconds at a time while it runs — that’s normal, and it recovers when processing finishes. Close other
+      apps, keep this tab open with the screen on, and plug in for long songs. For the smoothest experience, use a computer.
+      Basic Karaoke runs instantly on phones.
+    </Notice>
+  );
 }
 
 const TRACK_INFO: Record<TrackKey, { label: string; color: string }> = {

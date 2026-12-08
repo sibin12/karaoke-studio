@@ -239,7 +239,12 @@ These were tested by hand in Chromium, against both the dev server and the produ
 ## Limitations
 
 - **AI quality** was checked on one real song with measurements and spectrograms (see above), not by ear and not across genres. Expect typical MDX-Net behaviour: strong vocal removal, with some reverb or backing vocals possibly left behind.
-- **AI speed depends on the device.** On CPU-only devices it is much slower than real time, and phones may run out of memory. The model needs about 1 GB while it runs.
+- **AI speed depends on the device.** On CPU-only devices it is much slower than real time. The model needs about 1–1.5 GB of free RAM while it runs.
+- **Phones.** AI works a phone very hard. The phone's graphics chip also draws the screen, so the phone can feel slow, get warm, or freeze for a few seconds at a time while AI runs. To make this predictable:
+  - AI never starts automatically on phones.
+  - The AI card lists what AI needs (RAM, storage, graphics chip, time) and shows a phone warning.
+  - After the quick test, processing waits for *Start on this phone*, with *Use Basic Karaoke instead* offered alongside.
+  - During processing, the app keeps the screen awake (Wake Lock) and pauses 250 ms between pieces so the screen can keep updating.
 - **Mono recordings.** Basic Karaoke can't separate the voice; AI usually can.
 - **Video.** Competition edits (cuts, fades, volume) apply to audio downloads only. The video soundtrack uses the karaoke track over the range set on the Video screen.
 - **Browser re-encoding is slow.** Single-threaded x264/VP8 runs at or below real time. Use the *Fast* option or shorter clips for long videos. *Fast* cuts snap to keyframes.
