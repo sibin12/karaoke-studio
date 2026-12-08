@@ -1,4 +1,5 @@
 import { initialEdit, type EditDecision } from '../lib/dsp/edit';
+import type { PortionFix } from '../lib/dsp/fixes';
 import type { FormatInfo } from '../lib/media/formats';
 import type { Peaks } from '../lib/media/peaks';
 import { clamp } from '../lib/media/time';
@@ -63,6 +64,12 @@ export interface ProjectState {
   stems: Stems | null;
   /** Every karaoke version made for this file, so trying one method never throws away the other. */
   results: { ai: Stems | null; basic: Stems | null };
+  /**
+   * Audio computed for "remove more voice" fixes (a second AI pass), keyed by
+   * fix id and cut to the fix's range. Kept outside the undo history; an
+   * undone fix simply stops using its entry.
+   */
+  fixAudio: Record<string, Float32Array[]>;
   prep: Prep;
   source: Source | null;
   audio: AudioTrack;
@@ -87,11 +94,15 @@ export type Action =
   | { type: 'trim-to-selection' }
   | { type: 'youtube'; id: string | null }
   | { type: 'intent'; intent: Intent }
-  | { type: 'stems'; stems: Stems | null }
+  /** `activate: false` stores a version without switching to it (default: switch). */
+  | { type: 'stems'; stems: Stems | null; activate?: boolean }
   | { type: 'use-stems'; method: Stems['method'] }
+  | { type: 'fix-audio'; id: string; channels: Float32Array[] }
   | { type: 'prep-track'; track: TrackKey }
   /** `coalesce`: consecutive edits with the same key (within 1.5 s) form one undo step. */
   | { type: 'prep-edit'; edit: EditDecision; coalesce?: string; at?: number }
+  /** Append a fix to the edit as it is *now* (for fixes that finish later). */
+  | { type: 'prep-add-fix'; fix: PortionFix }
   | { type: 'prep-undo' }
   | { type: 'prep-redo' }
   | { type: 'prep-reset' };
@@ -110,6 +121,7 @@ export const initialState: ProjectState = {
   intent: 'karaoke',
   stems: null,
   results: { ai: null, basic: null },
+  fixAudio: {},
   prep: emptyPrep(0),
   source: null,
   audio: { status: 'idle' },
@@ -143,6 +155,7 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
         screen,
         stems: null,
         results: { ai: null, basic: null },
+        fixAudio: {},
         prep: emptyPrep(action.source.duration),
         source: action.source,
         audio: { status: 'idle' },
@@ -186,11 +199,16 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
       return { ...state, youtubeId: action.id };
     case 'intent':
       return { ...state, intent: action.intent };
+    case 'fix-audio':
+      return { ...state, fixAudio: { ...state.fixAudio, [action.id]: action.channels } };
     case 'use-stems': {
       const chosen = state.results[action.method];
       return chosen ? { ...state, stems: chosen } : state;
     }
     case 'stems':
+      if (action.stems && action.activate === false && state.stems) {
+        return { ...state, results: { ...state.results, [action.stems.method]: action.stems } };
+      }
       return {
         ...state,
         stems: action.stems,
@@ -218,6 +236,11 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
           lastAt: at,
         },
       };
+    }
+    case 'prep-add-fix': {
+      const { prep } = state;
+      const edit = { ...prep.edit, fixes: [...prep.edit.fixes, action.fix] };
+      return { ...state, prep: { ...prep, edit, past: [...prep.past, prep.edit].slice(-HISTORY_LIMIT), future: [], lastKey: null } };
     }
     case 'prep-undo': {
       const { prep } = state;

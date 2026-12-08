@@ -9,15 +9,26 @@ Everything runs on the user's device: Web Audio, Web Workers, FFmpeg.wasm and ON
 **Upload → Generate Karaoke → Listen and compare → Prepare for competition → Download**
 
 1. **Upload.** The home screen has three big actions: *Generate Karaoke*, *Trim My Song* and *Edit Video*. Drag-and-drop or the file picker accepts MP3, WAV, M4A, AAC, OGG, MP4, WebM and MOV. Audio is pulled out of videos automatically.
-2. **Generate Karaoke.** Pick one of two methods:
-   - **AI Karaoke (recommended):** a real neural source-separation model running locally. See [AI karaoke](#ai-karaoke).
-   - **Basic Karaoke (no AI):** traditional centre-channel cancellation. See [Basic karaoke](#basic-karaoke-no-ai).
+2. **Generate Karaoke.** **AI is the default.**
+   - **AI Karaoke:** a real neural source-separation model running locally. See [AI karaoke](#ai-karaoke).
+     - It starts automatically after upload when the model is already saved on the device.
+     - The first time, it waits for one click that shows the 59 MB download size.
+     - If AI can't run on the device, Basic runs automatically instead.
+   - **Basic Karaoke (no AI):** traditional centre-channel cancellation, in a folded "No-AI option" section. See [Basic karaoke](#basic-karaoke-no-ai).
+   - **Both versions are kept.** Making a Basic version after AI doesn't replace AI in use. Everywhere the karaoke appears, the method is named, and Download warns when the Basic version is selected.
 3. **Listen and compare.** *Original*, *Karaoke* and *Vocals only* play in sync. Switching between them is instant and keeps the playback position.
 4. **Prepare for competition.** This is a non-destructive editor with undo and redo:
    - Drag the start and end markers, or use *Start here* / *End here*.
    - Select on the waveform to *Play selection*, *Remove selection* or *Keep only selection*. *Split here* divides the track into parts, and any part can be deleted.
    - Adjust volume (±12 dB), normalise to −1 dBFS, fade in, fade out, and add silence before the music.
-   - Hear the result with the *Before / After* toggle.
+   - Hear the result with the *Before / After* toggle. *Play selection* plays the selected part as it sounds in the current mode.
+   - **Fix this part.** Select any portion and:
+     - **Remove more voice here:** runs the AI again on just that part (with 2 s of context either side). It uses Basic processing if AI is unavailable.
+     - **Use another version here:** AI karaoke, Basic karaoke or the original song for that part only.
+     - **Change the volume of this part** (−24 to +12 dB) or **mute** it.
+     - **Bring back some voice:** a quiet guide vocal at −30 to 0 dB, for practice.
+
+     Each fix blends in with 30 ms crossfades, shows as a coloured band on the waveform and in a list (click to jump to it, × to remove), and can be undone. A fix that doesn't fit the current track (for example an AI clean-up made for the karaoke, when the original is selected) is listed but not applied, with the reason shown.
    - **Competition check** analyses the result and *suggests* fixes: accidental silence at the start or end, silent gaps, a sudden ending, and distortion. Nothing is applied until the user clicks a fix, and every fix can be undone. The original track is never modified.
 5. **Download.**
    - **Tracks:** the prepared track, Karaoke, Original or Vocals.
@@ -52,7 +63,7 @@ Why this model and not Demucs: the HTDemucs ONNX exports we checked are 126–31
 - **STFT/iSTFT in TypeScript.** n_fft 5120, hop 1024, periodic Hann window, `center=True` with reflect padding, matching `torch.stft`. The 5120-point FFT is a mixed-radix implementation (5 × 1024). Left and right are transformed together in one complex FFT.
 - **Tensor layout.** `[L.re, L.im, R.re, R.im] × 2560 bins × 256 frames`, as in UVR's reference code. The top bin is dropped going in and zero-filled coming out.
 - **Chunking.** 261,120-sample chunks (5.9 s). 2,560 samples are discarded at each chunk edge, as UVR does. Neighbouring chunks also overlap by 16,384 samples (0.37 s) and are cross-faded, so there are no seams. A test checks that differing chunks blend without any step.
-- **Level.** UVR's compensation factor (1.019) is applied to the model's stem.
+- **Level.** UVR's compensation factor (1.019) is applied to the model's stem. If a stem would go past full scale (a loud master can overshoot slightly), it is scaled down just enough, so a WAV export never hard-clips.
 - **Off the main thread.** Everything runs in `separator.worker.ts`. Cancelling terminates the worker, which frees all of its memory. After a successful run the model is unloaded (it uses about 1 GB).
 - **Download and cache.** The model is downloaded once with progress, checked against its SHA-256, and stored in Cache Storage (`karaoke-studio-models-v1`) for later visits.
 
@@ -88,6 +99,11 @@ The UI uses these states: *checking device compatibility*, *AI supported*, *AI s
 - Seams between chunks were no larger than normal sample-to-sample changes.
 
 ### Real-song test (2026-12-08)
+
+The user listened to the AI karaoke WAV of this song and confirmed it was clean. Portion fixes were measured on a 40 s excerpt:
+- volume −6 dB came out as exactly −6.00 dB;
+- *Original song here* matched the original exactly;
+- *Remove more voice here* changed the already-clean part by only −42 dB, because there was almost nothing left to remove.
 
 The test song was a 5:56 Malayalam choir/band song with stereo AAC audio at 44.1 kHz, imported as an MP4 video. It was processed through the app's normal flow.
 

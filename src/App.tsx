@@ -104,7 +104,7 @@ export default function App() {
         ) : state.screen === 'karaoke' ? (
           <KaraokeScreen state={state} dispatch={dispatch} ai={ai} go={go} />
         ) : state.screen === 'prepare' ? (
-          <PrepareScreen state={state} dispatch={dispatch} go={go} />
+          <PrepareScreen state={state} dispatch={dispatch} go={go} ai={ai} />
         ) : (
           <ExportScreen state={state} />
         )}

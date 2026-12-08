@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNod
 import { CheckIcon, DownloadIcon, RedoIcon, ScissorsIcon, TrashIcon, UndoIcon } from '../components/icons';
 import { PlayButton, TimeReadout } from '../components/Transport';
 import { Button, Hint, Notice, Panel, Segmented, SliderField } from '../components/ui';
+import { FIX_COLORS, PortionFixes, type CleanState } from '../components/PortionFixes';
 import { Waveform } from '../components/Waveform';
 import { useAbPlayer } from '../lib/audio/useAbPlayer';
 import {
@@ -10,7 +11,11 @@ import {
 } from '../lib/dsp/edit';
 import { formatTimecode } from '../lib/media/time';
 import type { TrackReport } from '../lib/workers/dspProtocol';
-import { analyseInWorker, renderEditInWorker } from '../lib/workers/dspClient';
+import { DEFAULT_BASIC_OPTIONS } from '../lib/dsp/basicKaraoke';
+import { newFixId } from '../lib/dsp/fixes';
+import { analyseInWorker, basicKaraokeInWorker, toAudioBuffer } from '../lib/workers/dspClient';
+import { renderPrepared, trackBasis, trackBuffer } from '../state/renderPrepared';
+import type { AiKaraoke } from '../state/useAiKaraoke';
 import type { Action, ProjectState, Range, Screen, TrackKey } from '../state/project';
 import { usePeaks } from '../state/usePeaks';
 
@@ -18,17 +23,16 @@ interface Props {
   state: ProjectState;
   dispatch: Dispatch<Action>;
   go: (s: Screen) => void;
+  ai: AiKaraoke;
 }
+
+/** Extra audio on each side of a re-processed part, so the model hears context. */
+const CLEAN_MARGIN = 2;
 
 type Version = 'before' | 'after';
 
 const TRACK_COLOR: Record<TrackKey, string> = { karaoke: '#ff8a6a', original: '#c6cbd2', vocals: '#8ce8dc' };
 
-export function trackBuffer(state: ProjectState, key: TrackKey): AudioBuffer | null {
-  if (key === 'original') return state.audio.status === 'ready' ? state.audio.buffer : null;
-  if (!state.stems) return null;
-  return key === 'karaoke' ? state.stems.instrumental : state.stems.vocals;
-}
 
 /** Parts of [0, duration] that the edit removes, for drawing. */
 function removedRanges(edit: EditDecision): Range[] {
@@ -49,7 +53,7 @@ function splitMarks(edit: EditDecision): number[] {
   return out;
 }
 
-export function PrepareScreen({ state, dispatch, go }: Props) {
+export function PrepareScreen({ state, dispatch, go, ai }: Props) {
   const { prep, stems } = state;
   const { edit } = prep;
   const buffer = trackBuffer(state, prep.track);
@@ -78,10 +82,12 @@ export function PrepareScreen({ state, dispatch, go }: Props) {
     setRendering(true);
     const timer = setTimeout(async () => {
       try {
-        const r = await renderEditInWorker(buffer, edit);
-        if (!live) return;
+        const r = await renderPrepared(state, edit);
+        if (!live || !r) return;
         setRendered(r.buffer);
-        setLimited(r.limited);
+        // Only worth flagging when the overshoot is audible (> 1 dB) or caused by a boost.
+        const boosted = edit.gainDb > 0 || edit.fixes.some((f) => (f.kind === 'volume' && (f.gainDb ?? 0) > 0) || f.kind === 'guide');
+        setLimited(r.limited && (boosted || r.peakBeforeLimit > 1.122));
         const rep = await analyseInWorker(r.buffer);
         if (live) setReport(rep);
       } catch {
@@ -94,7 +100,9 @@ export function PrepareScreen({ state, dispatch, go }: Props) {
       live = false;
       clearTimeout(timer);
     };
-  }, [buffer, edit]);
+    // `state` is read for the fix inputs; these are the parts that change the audio.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buffer, edit, state.fixAudio, state.results]);
 
   useEffect(() => {
     player.setTracks({ before: buffer, after: rendered }, wanted);
@@ -138,13 +146,73 @@ export function PrepareScreen({ state, dispatch, go }: Props) {
     removeSelection: () => selection && (apply(deleteRange(edit, selection.start, selection.end)), setSelection(null)),
     keepSelection: () => selection && (apply(keepOnly(edit, selection.start, selection.end)), setSelection(null)),
     split: () => apply(splitAt(edit, sourceTime)),
+    // Plays the selected part as it sounds in the current Before/After mode,
+    // so a fix can be heard right after applying it.
     playSelection: () => {
       if (!selection) return;
+      if (version === 'after') {
+        const a = sourceToOutput(edit, selection.start);
+        const b = sourceToOutput(edit, selection.end);
+        if (a !== null && b !== null && b > a) {
+          player.play(a, b);
+          return;
+        }
+      }
       setWanted('before');
       player.setActive('before', selection.start);
       player.play(selection.start, selection.end);
     },
   };
+
+  const [clean, setClean] = useState<CleanState>({ busy: false, label: '', progress: null });
+  const aiForClean = ai.status.step !== 'unavailable';
+
+  // "Remove more voice here": run the separation again on just this part
+  // (with a little context either side) and use the result for that part.
+  async function removeMoreVoice(range: Range) {
+    if (!buffer) return;
+    const sr = buffer.sampleRate;
+    const s0 = Math.max(0, range.start - CLEAN_MARGIN);
+    const e0 = Math.min(buffer.duration, range.end + CLEAN_MARGIN);
+    const a = Math.round(s0 * sr);
+    const b = Math.round(e0 * sr);
+    const part = toAudioBuffer(
+      Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c).slice(a, b)),
+      sr,
+    );
+    setClean({ busy: true, label: aiForClean ? 'Loading the AI…' : 'Processing…', progress: null });
+    try {
+      let cleaned: AudioBuffer | null;
+      if (aiForClean) {
+        const res = await ai.run(part);
+        cleaned = res?.instrumental ?? null;
+      } else {
+        cleaned = (await basicKaraokeInWorker(part, DEFAULT_BASIC_OPTIONS)).instrumental;
+      }
+      if (!cleaned) {
+        setClean({ busy: false, label: '', progress: null });
+        return;
+      }
+      const from = Math.round((range.start - s0) * sr);
+      const to = from + Math.round((range.end - range.start) * sr);
+      const channels = Array.from({ length: cleaned.numberOfChannels }, (_, c) => cleaned!.getChannelData(c).slice(from, to));
+      const id = newFixId();
+      dispatch({ type: 'fix-audio', id, channels });
+      dispatch({ type: 'prep-add-fix', fix: { id, kind: 'clean', start: range.start, end: range.end, basis: trackBasis(state) } });
+    } finally {
+      setClean({ busy: false, label: '', progress: null });
+    }
+  }
+
+  // Mirror the AI progress while a part is being cleaned.
+  useEffect(() => {
+    if (!clean.busy) return;
+    const st = ai.status;
+    if (st.step === 'downloading') setClean({ busy: true, label: 'Downloading the AI model…', progress: st.total ? st.loaded / st.total : null });
+    else if (st.step === 'testing') setClean({ busy: true, label: st.detail, progress: null });
+    else if (st.step === 'processing') setClean({ busy: true, label: 'Removing more voice from this part…', progress: st.total ? st.done / st.total : null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ai.status]);
 
   // Keyboard shortcuts.
   useEffect(() => {
@@ -253,6 +321,7 @@ export function PrepareScreen({ state, dispatch, go }: Props) {
               else if (Math.abs(c.end - clip.end) > 1e-6) apply(extendEnd(edit, c.end, duration), 'end');
             }}
             height={150}
+            bands={edit.fixes.map((f) => ({ start: f.start, end: f.end, color: FIX_COLORS[f.kind] }))}
             label="Song timeline. Click to jump, drag across to select, drag the teal start and end markers to cut the beginning or end."
           />
           <p className="mt-2 text-xs text-ink-400">
@@ -296,6 +365,20 @@ export function PrepareScreen({ state, dispatch, go }: Props) {
           </div>
         )}
       </Panel>
+
+      <PortionFixes
+        state={state}
+        edit={edit}
+        selection={selection}
+        apply={(e) => apply(e)}
+        onRemoveMoreVoice={(r) => void removeMoreVoice(r)}
+        cleanState={clean}
+        aiForClean={aiForClean}
+        onSelectFix={(f) => {
+          setSelection({ start: f.start, end: f.end });
+          seekSource(f.start);
+        }}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Sound">
@@ -438,7 +521,10 @@ function ChecksPanel({
     if (limited) {
       checks.push({
         id: 'loud',
-        text: 'The volume is set too high, so it was held back to avoid distortion.',
+        text:
+          edit.gainDb > 0
+            ? 'The volume is set too high, so it was held back to avoid distortion.'
+            : 'Parts of the track go above the maximum level, so it was turned down to avoid distortion.',
         fix: { label: 'Use the safe maximum instead', edit: { ...edit, gainDb: 0, normalize: true } },
       });
     }

@@ -257,6 +257,16 @@ async function separate(left: Float32Array, right: Float32Array, sampleRate: num
       vl[i] = left[i]! - il[i]!;
       vr[i] = right[i]! - ir[i]!;
     }
+    // Never hand back samples past full scale: a hot master (or the model)
+    // can overshoot slightly, and a WAV export would hard-clip those samples.
+    for (const pair of [[il, ir], [vl, vr]] as const) {
+      let p = 0;
+      for (const ch of pair) for (let i = 0; i < ch.length; i += 1) p = Math.max(p, Math.abs(ch[i]!));
+      if (p > 0.999) {
+        const g = 0.999 / p;
+        for (const ch of pair) for (let i = 0; i < ch.length; i += 1) ch[i]! *= g;
+      }
+    }
     const [instrumental, vocals]: [[Float32Array, Float32Array], [Float32Array, Float32Array]] =
       m.primary === 'instrumental' ? [[il, ir], [vl, vr]] : [[vl, vr], [il, ir]];
     emit({ type: 'result', instrumental, vocals }, [il.buffer, ir.buffer, vl.buffer, vr.buffer]);

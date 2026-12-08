@@ -1,4 +1,5 @@
 import { dbToGain, peak } from './analysis';
+import { applyFixes, type PortionFix } from './fixes';
 
 /**
  * Non-destructive edit of one audio track. The source PCM is never changed;
@@ -18,6 +19,8 @@ export interface EditDecision {
   introSilence: number;
   /** Peak-normalise to NORMALIZE_TARGET_DB before applying gain. */
   normalize: boolean;
+  /** Fixes for individual parts of the song, applied in order before cutting. */
+  fixes: PortionFix[];
 }
 
 export interface Segment {
@@ -31,7 +34,7 @@ export const JOIN_FADE = 0.012;
 export const MIN_SEGMENT = 0.05;
 
 export function initialEdit(duration: number): EditDecision {
-  return { segments: [{ start: 0, end: duration }], gainDb: 0, fadeIn: 0, fadeOut: 0, introSilence: 0, normalize: false };
+  return { segments: [{ start: 0, end: duration }], gainDb: 0, fadeIn: 0, fadeOut: 0, introSilence: 0, normalize: false, fixes: [] };
 }
 
 export function editedDuration(edit: EditDecision): number {
@@ -42,7 +45,8 @@ export function isUnchanged(edit: EditDecision, duration: number): boolean {
   const s = edit.segments;
   return (
     s.length === 1 && s[0]!.start <= 1e-6 && s[0]!.end >= duration - 1e-6 &&
-    edit.gainDb === 0 && edit.fadeIn === 0 && edit.fadeOut === 0 && edit.introSilence === 0 && !edit.normalize
+    edit.gainDb === 0 && edit.fadeIn === 0 && edit.fadeOut === 0 && edit.introSilence === 0 && !edit.normalize &&
+    edit.fixes.length === 0
   );
 }
 
@@ -156,9 +160,20 @@ export interface RenderResult {
   limited: boolean;
 }
 
-/** Apply an EditDecision to source PCM. */
-export function renderEdit(source: readonly Float32Array[], sampleRate: number, edit: EditDecision): RenderResult {
+/**
+ * Apply an EditDecision to source PCM. `fixInputs` holds the audio each
+ * portion fix needs (keyed by fix id, cut to exactly that fix's range).
+ */
+export function renderEdit(
+  original: readonly Float32Array[],
+  sampleRate: number,
+  edit: EditDecision,
+  fixInputs: Record<string, Float32Array[]> = {},
+): RenderResult {
   const sr = sampleRate;
+  // Portion fixes change sample values only (never timing), so they are
+  // applied to a copy of the source before any cutting.
+  const source = edit.fixes.length ? applyFixes(original.map((c) => c.slice()), sr, edit.fixes, fixInputs) : original;
   const srcLen = source[0]?.length ?? 0;
   const segs = edit.segments
     .map((s) => ({ a: Math.max(0, Math.round(s.start * sr)), b: Math.min(srcLen, Math.round(s.end * sr)) }))

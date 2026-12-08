@@ -19,6 +19,8 @@ interface Props {
   marks?: number[];
   /** Waveform colour for the kept audio. */
   color?: string;
+  /** Coloured bands marking parts with fixes. */
+  bands?: { start: number; end: number; color: string }[];
   label?: string;
 }
 
@@ -56,7 +58,7 @@ function rulerLabel(t: number, step: number): string {
   return step < 1 ? full.slice(0, -2) : full.slice(0, -4);
 }
 
-export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek, onSelect, onClipChange, height = 140, removed = [], marks = [], color, label }: Props) {
+export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek, onSelect, onClipChange, height = 140, removed = [], marks = [], color, label, bands = [] }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -164,6 +166,17 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
       g.restore();
     }
 
+    // Fix bands: a light tint plus a solid strip along the bottom.
+    for (const band of bands) {
+      const bx = xOf(band.start);
+      const bw = Math.max(2, xOf(band.end) - bx);
+      g.globalAlpha = 0.12;
+      g.fillStyle = band.color;
+      g.fillRect(bx, waveTop, bw, waveH);
+      g.globalAlpha = 1;
+      g.fillRect(bx, waveTop + waveH - 4, bw, 4);
+    }
+
     // Section boundaries.
     g.strokeStyle = 'rgba(232,234,238,0.45)';
     g.setLineDash([3, 3]);
@@ -210,7 +223,7 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
     g.lineTo(px, 7);
     g.closePath();
     g.fill();
-  }, [peaks, duration, currentTime, clip, selection, width, height, removed, marks, color]);
+  }, [peaks, duration, currentTime, clip, selection, width, height, removed, marks, color, bands]);
 
   function handleAt(clientX: number, pointerType = 'mouse'): 'in' | 'out' | null {
     const rect = wrapRef.current?.getBoundingClientRect();

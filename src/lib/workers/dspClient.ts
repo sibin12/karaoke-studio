@@ -34,6 +34,9 @@ function getWorker(): Worker {
 async function send<K extends DspResponse['type']>(type: K, req: WithoutId<DspRequest>): Promise<Of<K>> {
   const id = nextId++;
   const transfer = req.channels.map((c) => c.buffer as ArrayBuffer);
+  if (req.type === 'render-edit') {
+    for (const chs of Object.values(req.fixInputs)) for (const c of chs) transfer.push(c.buffer as ArrayBuffer);
+  }
   const res = await new Promise<DspResponse>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     getWorker().postMessage({ ...req, id }, transfer);
@@ -77,9 +80,14 @@ export async function basicKaraokeInWorker(buffer: AudioBuffer, options: BasicKa
   };
 }
 
-export async function renderEditInWorker(buffer: AudioBuffer, edit: EditDecision): Promise<{ buffer: AudioBuffer; limited: boolean }> {
-  const res = await send('render-edit', { type: 'render-edit', channels: copyChannels(buffer), sampleRate: buffer.sampleRate, edit });
-  return { buffer: toAudioBuffer(res.channels, buffer.sampleRate), limited: res.limited };
+/** `fixInputs` arrays are transferred (handed over), so pass copies. */
+export async function renderEditInWorker(
+  buffer: AudioBuffer,
+  edit: EditDecision,
+  fixInputs: Record<string, Float32Array[]> = {},
+): Promise<{ buffer: AudioBuffer; limited: boolean; peakBeforeLimit: number }> {
+  const res = await send('render-edit', { type: 'render-edit', channels: copyChannels(buffer), sampleRate: buffer.sampleRate, edit, fixInputs });
+  return { buffer: toAudioBuffer(res.channels, buffer.sampleRate), limited: res.limited, peakBeforeLimit: res.peakBeforeLimit };
 }
 
 export async function analyseInWorker(buffer: AudioBuffer): Promise<TrackReport> {

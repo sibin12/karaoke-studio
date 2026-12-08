@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Dispatch, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import { CheckIcon, DownloadIcon, MicOffIcon, ScissorsIcon, SparkIcon, WaveIcon } from '../components/icons';
 import { PlayButton, TimeReadout } from '../components/Transport';
 import { Button, Hint, Notice, Panel, ProgressBar, Segmented, SliderField } from '../components/ui';
@@ -47,6 +47,27 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
   }, [original]);
 
   const isMono = stereoWidth !== null && stereoWidth < MONO_WIDTH;
+  const hasAi = state.results.ai !== null;
+  const aiUnavailable = ai.status.step === 'unavailable';
+  const [basicNote, setBasicNote] = useState<string | null>(null);
+
+  // AI is the default: start it automatically once per song when the model is
+  // already on this device. (The first-ever download waits for a click, so
+  // nobody spends 59 MB of mobile data by surprise.) If AI can't run here,
+  // fall back to Basic automatically so there is always a karaoke track.
+  const autoStarted = useRef<AudioBuffer | null>(null);
+  useEffect(() => {
+    if (!original || state.stems || autoStarted.current === original) return;
+    if (ai.status.step === 'possible' && ai.status.cached) {
+      autoStarted.current = original;
+      void runAi();
+    } else if (ai.status.step === 'unavailable') {
+      autoStarted.current = original;
+      void runBasic();
+    }
+    // runAi/runBasic are recreated each render; the guard above makes this run once per song.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [original, state.stems, ai.status]);
   const aiBusy = ['downloading', 'testing', 'processing'].includes(ai.status.step);
 
   async function runAi() {
@@ -81,10 +102,14 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
     setBasicError(null);
     try {
       const { instrumental, vocals } = await basicKaraokeInWorker(original, opts);
+      // The AI version stays in use if there is one; Basic is then just made available.
+      const keepAi = state.results.ai !== null && state.stems?.method === 'ai';
       dispatch({
         type: 'stems',
         stems: { method: 'basic', instrumental, vocals, detail: `Basic · strength ${Math.round(opts.strength * 100)}%` },
+        activate: !keepAi,
       });
+      setBasicNote(keepAi ? 'Basic version made. You’re still using the AI version — switch at the top to compare or use Basic.' : null);
     } catch (err) {
       setBasicError((err as Error).message);
     } finally {
@@ -138,7 +163,7 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="flex flex-col gap-4">
         <MethodCard
           icon={<SparkIcon width={22} height={22} />}
           title="AI Karaoke"
@@ -158,6 +183,14 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
           />
         </MethodCard>
 
+        <details
+          className="group rounded-xl border border-ink-700/70 bg-ink-900/40 open:border-transparent open:bg-transparent"
+          open={aiUnavailable || ai.status.step === 'failed' || state.stems?.method === 'basic' || undefined}
+        >
+          <summary className="cursor-pointer list-none px-4 py-3 text-sm text-ink-300 group-open:hidden">
+            <span className="font-medium text-ink-200">No-AI option: Basic Karaoke</span> — instant, but usually leaves more of the voice.
+            {hasAi && ' Your AI version stays in use unless you switch.'}
+          </summary>
         <MethodCard
           icon={<MicOffIcon width={22} height={22} />}
           title="Basic Karaoke"
@@ -225,11 +258,13 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
               </div>
             </details>
             {basicError && <Notice tone="error">{basicError}</Notice>}
+            {basicNote && <p className="text-sm text-tide-300">{basicNote}</p>}
             <Button variant={stems ? 'subtle' : 'primary'} className="py-2.5" onClick={() => runBasic()} disabled={basicBusy || aiBusy}>
-              {basicBusy ? 'Processing…' : stems?.method === 'basic' ? 'Apply changes' : 'Use Basic Karaoke'}
+              {basicBusy ? 'Processing…' : state.results.basic ? 'Apply changes' : hasAi ? 'Make a Basic version to compare' : 'Use Basic Karaoke'}
             </Button>
           </div>
         </MethodCard>
+        </details>
       </div>
 
       <p className="text-xs leading-relaxed text-ink-500">
@@ -352,7 +387,7 @@ function AiPanel({
             <ul className="list-disc space-y-0.5 pl-5 text-xs text-signal-amber">{status.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           )}
           <Button variant={hasResult ? 'subtle' : 'primary'} className="w-full py-2.5" onClick={onStart}>
-            {hasResult ? 'Run AI Karaoke again' : 'Use AI Karaoke'}
+            {hasResult ? 'Run AI Karaoke again' : status.cached ? 'Start AI Karaoke' : `Start AI Karaoke · ${formatBytes(MDX_INST_HQ4.bytes)} one-time download`}
           </Button>
         </div>
       );

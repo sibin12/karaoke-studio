@@ -34,8 +34,8 @@ ctx.onmessage = (event: MessageEvent<DspRequest>) => {
         break;
       }
       case 'render-edit': {
-        const { channels, limited } = renderEdit(req.channels, req.sampleRate, req.edit);
-        post({ id: req.id, type: 'render-edit', channels, limited }, buffers(channels));
+        const { channels, limited, peakBeforeLimit } = renderEdit(req.channels, req.sampleRate, req.edit, req.fixInputs);
+        post({ id: req.id, type: 'render-edit', channels, limited, peakBeforeLimit }, buffers(channels));
         break;
       }
       case 'analyse': {

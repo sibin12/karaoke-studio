@@ -10,9 +10,9 @@ import { downloadBlob } from '../lib/download';
 import { baseName, withExtension } from '../lib/media/filename';
 import { formatBytes } from '../lib/media/formats';
 import { formatTimecode } from '../lib/media/time';
-import { renderEditInWorker, wavInWorker } from '../lib/workers/dspClient';
+import { wavInWorker } from '../lib/workers/dspClient';
 import type { ProjectState } from '../state/project';
-import { trackBuffer } from './PrepareScreen';
+import { renderPrepared, trackBuffer } from '../state/renderPrepared';
 
 type Kind = 'audio' | 'video';
 type AudioChoice = 'prepared' | 'karaoke' | 'original' | 'vocals';
@@ -109,8 +109,7 @@ export function ExportScreen({ state }: { state: ProjectState }) {
     finish({ status: 'running', label: 'Preparing audio…', progress: null, ffmpeg: false });
     let buffer: AudioBuffer | null;
     if (choice === 'prepared') {
-      const src = trackBuffer(state, prep.track);
-      buffer = src ? (await renderEditInWorker(src, prep.edit)).buffer : null;
+      buffer = (await renderPrepared(state))?.buffer ?? null;
     } else buffer = trackBuffer(state, choice);
     if (!buffer) throw new Error('That track isn’t available yet.');
 

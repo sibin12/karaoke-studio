@@ -54,7 +54,7 @@ describe('intent routing', () => {
 });
 
 describe('competition prep history', () => {
-  const edit = (end: number) => ({ segments: [{ start: 0, end }], gainDb: 0, fadeIn: 0, fadeOut: 0, introSilence: 0, normalize: false });
+  const edit = (end: number) => ({ segments: [{ start: 0, end }], gainDb: 0, fadeIn: 0, fadeOut: 0, introSilence: 0, normalize: false, fixes: [] });
   it('undoes and redoes edits', () => {
     let s = loaded();
     s = reducer(s, { type: 'prep-edit', edit: edit(50) });
@@ -84,6 +84,15 @@ describe('competition prep history', () => {
     expect(s.prep.edit.segments[0]!.end).toBe(60);
   });
 
+  it('adds a late-finishing fix on top of edits made meanwhile', () => {
+    let s = reducer(loaded(), { type: 'prep-edit', edit: edit(50) });
+    s = reducer(s, { type: 'prep-add-fix', fix: { id: 'c', kind: 'clean', start: 1, end: 2 } });
+    expect(s.prep.edit.segments[0]!.end).toBe(50);
+    expect(s.prep.edit.fixes).toHaveLength(1);
+    s = reducer(s, { type: 'prep-undo' });
+    expect(s.prep.edit.fixes).toHaveLength(0);
+  });
+
   it('reset is undoable', () => {
     let s = reducer(loaded(), { type: 'prep-edit', edit: edit(10) });
     s = reducer(s, { type: 'prep-reset' });
@@ -106,6 +115,12 @@ describe('karaoke results', () => {
     expect(s.results.ai?.method).toBe('ai');
     s = reducer(s, { type: 'use-stems', method: 'ai' });
     expect(s.stems?.method).toBe('ai');
+  });
+  it('can store Basic without replacing the AI version in use', () => {
+    let s = reducer(loaded(), { type: 'stems', stems: stems('ai') });
+    s = reducer(s, { type: 'stems', stems: stems('basic'), activate: false });
+    expect(s.stems?.method).toBe('ai');
+    expect(s.results.basic?.method).toBe('basic');
   });
   it('ignores switching to a version that was never made', () => {
     const s = reducer(loaded(), { type: 'stems', stems: stems('basic') });
