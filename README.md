@@ -1,5 +1,7 @@
 # Karaoke Studio
 
+**Live:** https://sibin12.github.io/karaoke-studio/
+
 A browser-only karaoke maker for singers preparing songs for competitions, performances and practice. Upload a song or a video you own, remove the vocals with AI or with traditional processing, trim and polish the track, and download it as WAV, MP3, FLAC or M4A, or as an MP4/WebM video with the karaoke soundtrack.
 
 Everything runs on the user's device: Web Audio, Web Workers, FFmpeg.wasm and ONNX Runtime Web. Nothing is uploaded, there is no backend, there are no accounts, and no paid APIs are used.
@@ -155,7 +157,7 @@ If `public/ffmpeg/` is ever missing, run `node scripts/copy-runtime.mjs`.
 `npm run build` produces a self-contained `dist/` folder of about 60 MB. Asset paths are relative, so it works from a domain root or a sub-folder.
 
 - **Netlify / Vercel:** build command `npm run build`, publish directory `dist`.
-- **GitHub Pages:** publish `dist/`.
+- **GitHub Pages:** this repo deploys automatically. `.github/workflows/deploy.yml` installs dependencies, runs the tests, builds, and publishes `dist/` on every push to `main`. In *Settings → Pages*, set *Source* to *GitHub Actions*.
 - **Any static server / S3 / nginx:** upload `dist/` and serve `.wasm` as `application/wasm`.
 
 Notes:
