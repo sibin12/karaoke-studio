@@ -4,6 +4,7 @@ import type { Backend, ModelManifest, SeparatorEvent } from './protocol';
 export interface PrepareResult {
   backend: Backend;
   chunkMs: number;
+  steps: number;
   fallbackReason: string | null;
   fromCache: boolean;
   variant: 'fp16' | 'fp32';
@@ -72,7 +73,7 @@ export class Separator {
   }
 
   /** Download (or load from cache) the model and run a real test inference. */
-  prepare(onEvent: (ev: SeparatorEvent) => void, opts: { preferGpu?: boolean; pieceGapMs?: number } = {}): Promise<PrepareResult> {
+  prepare(onEvent: (ev: SeparatorEvent) => void, opts: { preferGpu?: boolean } = {}): Promise<PrepareResult> {
     this.ready = null;
     const worker = this.spawn();
     const message = {
@@ -81,7 +82,6 @@ export class Separator {
       manifestUrl: manifestUrl(this.model),
       runtimeBase: '',
       preferGpu: opts.preferGpu ?? true,
-      pieceGapMs: opts.pieceGapMs ?? 0,
     };
     return this.request<PrepareResult>(worker, message, [], (ev, resolve) => {
       onEvent(ev);
@@ -89,6 +89,7 @@ export class Separator {
         this.ready = {
           backend: ev.backend,
           chunkMs: ev.chunkMs,
+          steps: ev.steps,
           fallbackReason: ev.fallbackReason,
           fromCache: ev.fromCache,
           variant: ev.variant,
@@ -106,12 +107,12 @@ export class Separator {
     right: Float32Array,
     sampleRate: number,
     onProgress: (done: number, total: number) => void,
-    pauseMs = 0,
+    rests: { pauseMs?: number; pieceGapMs?: number } = {},
   ): Promise<{ instrumental: [Float32Array, Float32Array]; vocals: [Float32Array, Float32Array] }> {
     if (!this.worker || !this.ready) return Promise.reject(new Error('The AI model is not ready.'));
     const l = left.slice();
     const r = right.slice();
-    return this.request(this.worker, { type: 'separate', left: l, right: r, sampleRate, pauseMs }, [l.buffer, r.buffer], (ev, resolve) => {
+    return this.request(this.worker, { type: 'separate', left: l, right: r, sampleRate, pauseMs: rests.pauseMs ?? 0, pieceGapMs: rests.pieceGapMs ?? 0 }, [l.buffer, r.buffer], (ev, resolve) => {
       if (ev.type === 'progress') onProgress(ev.done, ev.total);
       else if (ev.type === 'result') resolve({ instrumental: ev.instrumental, vocals: ev.vocals });
     });
@@ -157,11 +158,24 @@ export async function forgetModel(): Promise<void> {
   }
 }
 
-/** How long a song will take, from the measured per-chunk time. */
-export function estimateSeconds(durationSec: number, chunkMs: number, model: SeparationModel = MDX_INST_HQ4): number {
+/** Number of model chunks for a song of this length. */
+export function chunkCount(durationSec: number, model: SeparationModel = MDX_INST_HQ4): number {
   const keep = model.hop * (model.dimT - 1) - model.nFft;
   const stride = keep - 16384;
   const samples = durationSec * model.sampleRate;
-  const chunks = samples <= keep ? 1 : 1 + Math.ceil((samples - keep) / stride);
-  return (chunks * chunkMs) / 1000;
+  return samples <= keep ? 1 : 1 + Math.ceil((samples - keep) / stride);
+}
+
+/**
+ * How long a song will take, from the measured full-speed time per chunk,
+ * plus any rests (per model step and per chunk).
+ */
+export function estimateSeconds(
+  durationSec: number,
+  chunkMs: number,
+  rests: { steps?: number; pieceGapMs?: number; pauseMs?: number } = {},
+  model: SeparationModel = MDX_INST_HQ4,
+): number {
+  const perChunk = chunkMs + (rests.steps ?? 0) * (rests.pieceGapMs ?? 0) + (rests.pauseMs ?? 0);
+  return (chunkCount(durationSec, model) * perChunk) / 1000;
 }

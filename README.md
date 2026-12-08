@@ -18,10 +18,13 @@ Everything runs on the user's device: Web Audio, Web Workers, FFmpeg.wasm and ON
      - If AI can't run on the device, Basic runs automatically instead.
    - **Basic Karaoke (no AI):** traditional centre-channel cancellation, in a folded "No-AI option" section. See [Basic karaoke](#basic-karaoke-no-ai).
    - **Both versions are kept.** Making a Basic version after AI doesn't replace AI in use. Everywhere the karaoke appears, the method is named, and Download warns when the Basic version is selected.
+   - **Smooth mode** (on by default on phones, remembered per device): the AI rests 120 ms after each of its 21 steps and 300 ms between chunks, so the screen keeps redrawing. It takes about twice as long. The AI card shows both estimates for the song (measured 37 s vs 21 s for a 40 s excerpt; the Smooth run took 38 s).
 3. **Listen and compare.** *Original*, *Karaoke* and *Vocals only* play in sync. Switching between them is instant and keeps the playback position.
+   - **Guided steps.** A tracker shows *Upload → Make karaoke → Download*. The main button is **Download my karaoke**: a one-click 16-bit WAV that includes any edits made to the karaoke. After downloading, the app asks *Want to change anything?* with *[Edit my karaoke]*, *[No thanks, I'm finished]* and *[Download again]*. After about 12 s without activity, a small tip suggests the next step and offers a button for it.
 4. **Prepare for competition.** This is a non-destructive editor with undo and redo:
    - Drag the start and end markers, or use *Start here* / *End here*.
-   - Select on the waveform to *Play selection*, *Remove selection* or *Keep only selection*. *Split here* divides the track into parts, and any part can be deleted.
+   - Select on the waveform to *Play selection*, *Remove selection* or *Keep only selection*. *Split here* (or the S key) divides the track into parts.
+   - **Parts are colour-coded.** Each part has an alternating teal or purple tint and a labelled strip on the waveform, with matching chips below. Tapping a part's strip or chip selects the whole part, outlined in orange, ready to play, remove or fix.
    - Adjust volume (±12 dB), normalise to −1 dBFS, fade in, fade out, and add silence before the music.
    - Hear the result with the *Before / After* toggle. *Play selection* plays the selected part as it sounds in the current mode.
    - **Fix this part.** Select any portion and:

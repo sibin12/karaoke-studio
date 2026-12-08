@@ -21,6 +21,12 @@ interface Props {
   color?: string;
   /** Coloured bands marking parts with fixes. */
   bands?: { start: number; end: number; color: string }[];
+  /** Song parts after splitting: drawn as coloured, labelled sections. */
+  parts?: { start: number; end: number }[];
+  /** Index of the selected part (highlighted). */
+  activePart?: number | null;
+  /** Clicking a part's label strip selects that part. */
+  onPartClick?: (index: number) => void;
   label?: string;
 }
 
@@ -44,6 +50,9 @@ const COLORS = {
 };
 
 const RULER = 18;
+/** Height of the coloured "Part N" strip at the top of the waveform. */
+const PART_STRIP = 16;
+const PART_COLORS = ['#4fd1c5', '#b794f6'];
 const HANDLE_HIT = 8;
 
 function niceStep(secondsPerPx: number): number {
@@ -58,7 +67,7 @@ function rulerLabel(t: number, step: number): string {
   return step < 1 ? full.slice(0, -2) : full.slice(0, -4);
 }
 
-export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek, onSelect, onClipChange, height = 140, removed = [], marks = [], color, label, bands = [] }: Props) {
+export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek, onSelect, onClipChange, height = 140, removed = [], marks = [], color, label, bands = [], parts = [], activePart = null, onPartClick }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -166,6 +175,33 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
       g.restore();
     }
 
+    // Song parts: alternating tints, a labelled strip on top, the selected part outlined.
+    if (parts.length > 1) {
+      parts.forEach((p, i) => {
+        const px = xOf(p.start);
+        const pw = Math.max(2, xOf(p.end) - px);
+        const c = PART_COLORS[i % 2]!;
+        const active = i === activePart;
+        g.globalAlpha = active ? 0.16 : 0.07;
+        g.fillStyle = c;
+        g.fillRect(px, waveTop, pw, waveH);
+        g.globalAlpha = active ? 1 : 0.55;
+        g.fillRect(px + 1, waveTop, pw - 2, PART_STRIP);
+        g.globalAlpha = 1;
+        if (pw > 46) {
+          g.fillStyle = '#0d0f12';
+          g.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+          g.textBaseline = 'middle';
+          g.fillText(`Part ${i + 1}`, px + 6, waveTop + PART_STRIP / 2 + 1);
+        }
+        if (active) {
+          g.strokeStyle = '#ff8a6a';
+          g.lineWidth = 2;
+          g.strokeRect(px + 1, waveTop + 1, pw - 2, waveH - 2);
+        }
+      });
+    }
+
     // Fix bands: a light tint plus a solid strip along the bottom.
     for (const band of bands) {
       const bx = xOf(band.start);
@@ -223,7 +259,7 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
     g.lineTo(px, 7);
     g.closePath();
     g.fill();
-  }, [peaks, duration, currentTime, clip, selection, width, height, removed, marks, color, bands]);
+  }, [peaks, duration, currentTime, clip, selection, width, height, removed, marks, color, bands, parts, activePart]);
 
   function handleAt(clientX: number, pointerType = 'mouse'): 'in' | 'out' | null {
     const rect = wrapRef.current?.getBoundingClientRect();
@@ -266,6 +302,17 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
     const drag = dragRef.current;
     dragRef.current = null;
     if (drag?.kind === 'pending') {
+      // A click on a part's label strip selects that whole part.
+      const rect = wrapRef.current?.getBoundingClientRect();
+      const y = rect ? e.clientY - rect.top : Infinity;
+      if (onPartClick && parts.length > 1 && y >= RULER && y <= RULER + PART_STRIP) {
+        const t = timeAt(e.clientX);
+        const idx = parts.findIndex((p) => t >= p.start && t <= p.end);
+        if (idx >= 0) {
+          onPartClick(idx);
+          return;
+        }
+      }
       onSelect(null);
       onSeek(timeAt(e.clientX));
     }

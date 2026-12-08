@@ -42,7 +42,7 @@ const FORMATS: { value: AudioFormat; title: string; tag?: string; text: string }
   { value: 'm4a', title: 'M4A (AAC)', text: 'Compressed, like MP3. Works well on iPhone and Apple devices.' },
 ];
 
-export function ExportScreen({ state }: { state: ProjectState }) {
+export function ExportScreen({ state, onDownloaded }: { state: ProjectState; onDownloaded?: (filename: string) => void }) {
   const source = state.source!;
   const { stems, prep } = state;
   const isVideo = source.format.kind === 'video';
@@ -368,7 +368,10 @@ export function ExportScreen({ state }: { state: ProjectState }) {
               ) : (
                 <audio src={job.result.url} controls className="w-full" />
               )}
-              <Button variant="primary" className="py-2.5 text-base" onClick={() => downloadBlob(job.result.blob, job.result.filename)}>
+              <Button variant="primary" className="py-2.5 text-base" onClick={() => {
+                  downloadBlob(job.result.blob, job.result.filename);
+                  onDownloaded?.(job.result.filename);
+                }}>
                 <DownloadIcon /> Download
               </Button>
             </div>

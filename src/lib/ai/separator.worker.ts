@@ -63,7 +63,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 ctx.onmessage = async (e: MessageEvent<SeparatorRequest>) => {
   const req = e.data;
   if (req.type === 'prepare') await prepare(req);
-  else if (req.type === 'separate') await separate(req.left, req.right, req.sampleRate, req.pauseMs);
+  else if (req.type === 'separate') {
+    pieceGapMs = req.pieceGapMs;
+    await separate(req.left, req.right, req.sampleRate, req.pauseMs);
+  }
   else if (req.type === 'dispose') await releaseAll();
 };
 
@@ -323,7 +326,7 @@ async function tryBackend(base: string, variantName: 'fp16' | 'fp32', be: Backen
 async function prepare(req: Extract<SeparatorRequest, { type: 'prepare' }>) {
   model = req.model;
   stft = new Stft(model.nFft, model.hop);
-  pieceGapMs = req.pieceGapMs;
+  pieceGapMs = 0; // the device test measures full speed; rests are added per run
   if (req.runtimeBase) ort.env.wasm.wasmPaths = req.runtimeBase;
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   ort.env.logLevel = 'error';
@@ -348,7 +351,7 @@ async function prepare(req: Extract<SeparatorRequest, { type: 'prepare' }>) {
       ort.env.webgpu.device = gpu.device as unknown as typeof ort.env.webgpu.device extends Promise<infer D> ? D : never;
       backend = 'webgpu';
       const r = await tryBackend(base, gpu.f16 ? 'fp16' : 'fp32', 'webgpu');
-      emit({ type: 'ready', backend, chunkMs: r.ms, fallbackReason: null, fromCache: r.fromCache, variant: r.variant, longestStepMs: r.longest, stepMs: stepTimes.map(Math.round) });
+      emit({ type: 'ready', backend, chunkMs: r.ms, steps: pieces.length, fallbackReason: null, fromCache: r.fromCache, variant: r.variant, longestStepMs: r.longest, stepMs: stepTimes.map(Math.round) });
       return;
     } catch (err) {
       fallbackReason = `GPU: ${(err as Error).message}`;
@@ -361,7 +364,7 @@ async function prepare(req: Extract<SeparatorRequest, { type: 'prepare' }>) {
   try {
     backend = 'wasm';
     const r = await tryBackend(base, 'fp32', 'wasm');
-    emit({ type: 'ready', backend, chunkMs: r.ms, fallbackReason, fromCache: r.fromCache, variant: r.variant, longestStepMs: r.longest, stepMs: stepTimes.map(Math.round) });
+    emit({ type: 'ready', backend, chunkMs: r.ms, steps: pieces.length, fallbackReason, fromCache: r.fromCache, variant: r.variant, longestStepMs: r.longest, stepMs: stepTimes.map(Math.round) });
   } catch (err) {
     await releaseAll();
     const msg = (err as Error).message || String(err);

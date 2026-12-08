@@ -20,7 +20,11 @@ export type AiStatus =
       step: 'ready';
       performance: 'good' | 'reduced';
       backend: Backend;
+      /** Full-speed time per chunk (no rests), measured by the device test. */
       chunkMs: number;
+      /** Model steps per chunk (rests are added after each). */
+      steps: number;
+      /** Estimate for this song with the rest settings in force when it was measured. */
       estimateSec: number;
       fallbackReason: string | null;
     }
@@ -35,12 +39,30 @@ export interface AiResult {
 }
 
 /**
- * On phones the GPU running the AI also draws the screen. The model runs in
- * ~21 small steps; resting after each step lets the screen redraw.
+ * Rests between the model's ~21 steps. On phones the GPU running the AI also
+ * draws the screen, and these gaps are when it gets to redraw.
+ * - normal on computers: full speed
+ * - normal on phones: short rests
+ * - Smooth mode: long rests — the phone stays responsive, the job takes ~2× longer
  */
-const PHONE_STEP_GAP_MS = 32;
-/** Extra rest between song chunks on phones. */
-const PHONE_CHUNK_PAUSE_MS = 100;
+export interface Rests {
+  pieceGapMs: number;
+  pauseMs: number;
+}
+export function restsFor(smooth: boolean, isMobile: boolean): Rests {
+  if (smooth) return { pieceGapMs: 120, pauseMs: 300 };
+  return isMobile ? { pieceGapMs: 32, pauseMs: 100 } : { pieceGapMs: 0, pauseMs: 0 };
+}
+
+const SMOOTH_KEY = 'karaoke-studio:smooth-mode';
+function readSmooth(): boolean | null {
+  try {
+    const v = localStorage.getItem(SMOOTH_KEY);
+    return v === null ? null : v === '1';
+  } catch {
+    return null;
+  }
+}
 
 interface WakeLockLike {
   release(): Promise<void>;
@@ -66,6 +88,32 @@ export function useAiKaraoke() {
   const [env, setEnv] = useState<EnvironmentReport | null>(null);
   const sep = useRef<Separator | null>(null);
   const lastReady = useRef<Extract<AiStatus, { step: 'ready' }> | null>(null);
+  /** User's choice; null = not chosen yet (default: on for phones). */
+  const [smoothChoice, setSmoothChoice] = useState<boolean | null>(readSmooth);
+  const smooth = smoothChoice ?? env?.isMobile ?? false;
+  const rests = restsFor(smooth, env?.isMobile ?? false);
+  const restsRef = useRef(rests);
+  restsRef.current = rests;
+
+  const setSmooth = useCallback((on: boolean) => {
+    setSmoothChoice(on);
+    try {
+      localStorage.setItem(SMOOTH_KEY, on ? '1' : '0');
+    } catch {
+      // private mode: the choice lasts for this visit only
+    }
+  }, []);
+
+  /** Time for a song of this length on this device, with the current rest settings. */
+  const estimate = useCallback(
+    (durationSec: number, r: Rests = restsRef.current) => {
+      const ready = lastReady.current;
+      if (!ready) return null;
+      const seconds = estimateSeconds(durationSec, ready.chunkMs, { steps: ready.steps, ...r });
+      return { seconds, performance: classify(seconds, durationSec) };
+    },
+    [],
+  );
 
   const precheck = useCallback(async () => {
     setStatus({ step: 'checking' });
@@ -99,13 +147,14 @@ export function useAiKaraoke() {
                 : `Running a quick test${where ? ` on your ${where}` : ''}…`;
           setStatus({ step: 'testing', detail });
         }
-      }, { pieceGapMs: env?.isMobile ? PHONE_STEP_GAP_MS : 0 });
-      const estimateSec = estimateSeconds(durationSec, r.chunkMs);
+      });
+      const estimateSec = estimateSeconds(durationSec, r.chunkMs, { steps: r.steps, ...restsRef.current });
       const ready = {
         step: 'ready' as const,
         performance: classify(estimateSec, durationSec),
         backend: r.backend,
         chunkMs: r.chunkMs,
+        steps: r.steps,
         estimateSec,
         fallbackReason: r.fallbackReason,
       };
@@ -122,7 +171,7 @@ export function useAiKaraoke() {
       setStatus({ step: 'failed', message: (err as Error).message, canRetry: true });
       return null;
     }
-  }, [precheck, env]);
+  }, [precheck]);
 
   /** Separate a song. Prepares first if needed. Returns null when cancelled or failed. */
   const run = useCallback(
@@ -143,7 +192,7 @@ export function useAiKaraoke() {
           right,
           buffer.sampleRate,
           (done, total) => setStatus({ step: 'processing', done, total, startedAt, backend: ready.backend }),
-          env?.isMobile ? PHONE_CHUNK_PAUSE_MS : 0,
+          restsRef.current,
         );
         const result: AiResult = {
           instrumental: toAudioBuffer(out.instrumental, buffer.sampleRate),
@@ -168,7 +217,7 @@ export function useAiKaraoke() {
         void wakeLock?.release().catch(() => undefined);
       }
     },
-    [prepare, precheck, env],
+    [prepare, precheck],
   );
 
   const cancel = useCallback(() => {
@@ -183,7 +232,7 @@ export function useAiKaraoke() {
     void precheck();
   }, [precheck]);
 
-  return { status, env, prepare, run, cancel, reset };
+  return { status, env, prepare, run, cancel, reset, smooth, setSmooth, estimate };
 }
 
 export type AiKaraoke = ReturnType<typeof useAiKaraoke>;

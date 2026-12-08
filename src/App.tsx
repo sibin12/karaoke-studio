@@ -1,4 +1,6 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { NextStepTip, type Tip } from './components/NextStep';
+import { downloadKaraokeWav } from './state/quickDownload';
 import { CloseIcon } from './components/icons';
 import { EditorScreen } from './screens/EditorScreen';
 import { ExportScreen } from './screens/ExportScreen';
@@ -30,6 +32,47 @@ export default function App() {
     closeSource();
   }, [ai, closeSource]);
   const steps = STEPS.filter((s) => !s.videoOnly || isVideo);
+  /** File name of the last karaoke download for this song (step 3 done). */
+  const [downloaded, setDownloaded] = useState<string | null>(null);
+  useEffect(() => setDownloaded(null), [state.source]);
+
+  const newSong = useCallback(() => {
+    ai.cancel();
+    closeSource();
+  }, [ai, closeSource]);
+
+  // A gentle "what next" tip for people who seem stuck (shown after ~12 s idle).
+  const tip = useMemo<Tip | null>(() => {
+    const working = ['downloading', 'testing', 'processing'].includes(ai.status.step);
+    if (working) return null;
+    if (!state.source) {
+      return { key: 'start', text: 'Start by tapping “Generate Karaoke” and choosing your song or video.' };
+    }
+    if (state.screen === 'karaoke' && !state.stems) {
+      return { key: 'make', text: 'Tap “Start AI Karaoke” to remove the singing from your song.' };
+    }
+    if (state.stems && !downloaded) {
+      return {
+        key: 'download',
+        text: 'Your karaoke is ready. Next: download it.',
+        action: {
+          label: 'Download my karaoke',
+          run: () => void downloadKaraokeWav(state).then(setDownloaded).catch(() => undefined),
+        },
+      };
+    }
+    if (state.stems && downloaded && state.screen !== 'prepare') {
+      return {
+        key: `edit-${downloaded}`,
+        text: 'All done! Want to cut, split or fade the song? You can edit it — or you’re finished.',
+        action: { label: 'Edit my karaoke', run: () => go('prepare') },
+      };
+    }
+    if (state.screen === 'prepare') {
+      return { key: 'prepared', text: 'Happy with your changes? Download your edited karaoke.', action: { label: 'Download', run: () => void downloadKaraokeWav(state).then(setDownloaded).catch(() => undefined) } };
+    }
+    return null;
+  }, [state, ai.status.step, downloaded, go]);
   const cancelAi = ai.cancel;
   // Dev-only: expose state for in-browser debugging and quality checks.
   useEffect(() => {
@@ -102,13 +145,22 @@ export default function App() {
         ) : state.screen === 'video' ? (
           <EditorScreen state={state} dispatch={dispatch} playback={playback} onFile={importFile} />
         ) : state.screen === 'karaoke' ? (
-          <KaraokeScreen state={state} dispatch={dispatch} ai={ai} go={go} />
+          <KaraokeScreen
+            state={state}
+            dispatch={dispatch}
+            ai={ai}
+            go={go}
+            downloaded={downloaded}
+            onDownloaded={setDownloaded}
+            onNewSong={newSong}
+          />
         ) : state.screen === 'prepare' ? (
           <PrepareScreen state={state} dispatch={dispatch} go={go} ai={ai} />
         ) : (
-          <ExportScreen state={state} />
+          <ExportScreen state={state} onDownloaded={setDownloaded} />
         )}
       </main>
+      <NextStepTip tip={tip} />
     </div>
   );
 }

@@ -164,6 +164,18 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
     },
   };
 
+  /** The part whose range matches the selection exactly (after clicking a part). */
+  const activePart =
+    selection && edit.segments.length > 1
+      ? edit.segments.findIndex((s) => Math.abs(s.start - selection.start) < 1e-3 && Math.abs(s.end - selection.end) < 1e-3)
+      : -1;
+  function selectPart(i: number) {
+    const part = edit.segments[i];
+    if (!part) return;
+    setSelection({ start: part.start, end: part.end });
+    seekSource(part.start);
+  }
+
   const [clean, setClean] = useState<CleanState>({ busy: false, label: '', progress: null });
   const aiForClean = ai.status.step !== 'unavailable';
 
@@ -322,6 +334,9 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
             }}
             height={150}
             bands={edit.fixes.map((f) => ({ start: f.start, end: f.end, color: FIX_COLORS[f.kind] }))}
+            parts={edit.segments}
+            activePart={activePart}
+            onPartClick={(i) => selectPart(i)}
             label="Song timeline. Click to jump, drag across to select, drag the teal start and end markers to cut the beginning or end."
           />
           <p className="mt-2 text-xs text-ink-400">
@@ -345,10 +360,20 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
           )}
         </div>
         {edit.segments.length > 1 && (
-          <div className="flex flex-wrap gap-2 border-t border-ink-700/70 p-3">
+          <div className="flex flex-col gap-2 border-t border-ink-700/70 p-3">
+            <p className="text-xs text-ink-400">
+              Your song is in {edit.segments.length} parts. Tap a part (here or its coloured strip on the waveform) to select it — then play, remove or fix just that part.
+            </p>
+            <div className="flex flex-wrap gap-2">
             {edit.segments.map((s, i) => (
-              <span key={`${s.start}-${s.end}`} className="flex items-center gap-2 rounded-md bg-ink-800 py-1 pl-2.5 pr-1 text-xs text-ink-200">
-                <button type="button" className="hover:text-ink-100" onClick={() => seekSource(s.start)}>
+              <span
+                key={`${s.start}-${s.end}`}
+                className={`flex items-center gap-2 rounded-md py-1 pl-2.5 pr-1 text-xs ${
+                  i === activePart ? 'bg-ember-500/15 text-ink-100 ring-1 ring-ember-400' : 'bg-ink-800 text-ink-200'
+                }`}
+              >
+                <span className="h-2.5 w-2.5 rounded-sm" style={{ background: i % 2 ? '#b794f6' : '#4fd1c5' }} />
+                <button type="button" className="hover:text-ink-100" onClick={() => selectPart(i)} aria-pressed={i === activePart}>
                   Part {i + 1} · <span className="font-mono tabular">{formatTimecode(s.start)}–{formatTimecode(s.end)}</span>
                 </button>
                 <button
@@ -362,6 +387,7 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
                 </button>
               </span>
             ))}
+            </div>
           </div>
         )}
       </Panel>

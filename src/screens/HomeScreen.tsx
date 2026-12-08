@@ -207,7 +207,7 @@ function ActionCard({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`group flex min-h-36 flex-col items-start gap-3 rounded-xl border p-5 text-left transition-colors disabled:opacity-60 ${
+      className={`flex min-h-36 flex-col items-start gap-3 rounded-xl border p-5 text-left transition-colors disabled:opacity-60 ${
         primary
           ? 'border-ember-500/60 bg-ember-500 text-ink-950 hover:bg-ember-400'
           : 'border-ink-600 bg-ink-800 text-ink-100 hover:border-ink-500 hover:bg-ink-750'
@@ -225,13 +225,13 @@ function ActionCard({
 /** Where people can legitimately get an audio file for their song. */
 function SongFileHelp() {
   return (
-    <details className="group rounded-xl border border-ink-700/70 bg-ink-850">
+    <details className="group/help rounded-xl border border-ink-700/70 bg-ink-850">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm text-ink-200">
         <span>
           <span className="font-medium text-ink-100">Where can I get my song file?</span> Tips for finding a file you can use.
         </span>
-        <span className="text-ink-400 group-open:hidden">Show</span>
-        <span className="hidden text-ink-400 group-open:inline">Hide</span>
+        <span className="text-ink-400 group-open/help:hidden">Show</span>
+        <span className="hidden text-ink-400 group-open/help:inline">Hide</span>
       </summary>
       <div className="grid gap-3 border-t border-ink-700/70 p-4 text-sm leading-relaxed text-ink-300 sm:grid-cols-2">
         <HelpItem title="Buy the song as a file">

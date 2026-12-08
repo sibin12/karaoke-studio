@@ -112,7 +112,7 @@ export function Segmented<T extends string>({
 /** A small "?" that explains a control in plain words (hover, focus or tap). */
 export function Hint({ text }: { text: string }) {
   return (
-    <span className="group relative inline-flex align-middle">
+    <span className="group/hint relative inline-flex align-middle">
       <button
         type="button"
         aria-label={text}
@@ -122,7 +122,7 @@ export function Hint({ text }: { text: string }) {
       </button>
       <span
         role="tooltip"
-        className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden w-60 -translate-x-1/2 rounded-md border border-ink-600 bg-ink-800 px-2.5 py-2 text-xs font-normal normal-case leading-relaxed tracking-normal text-ink-200 shadow-lg group-focus-within:block group-hover:block"
+        className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden w-60 -translate-x-1/2 rounded-md border border-ink-600 bg-ink-800 px-2.5 py-2 text-xs font-normal normal-case leading-relaxed tracking-normal text-ink-200 shadow-lg group-focus-within/hint:block group-hover/hint:block"
       >
         {text}
       </span>

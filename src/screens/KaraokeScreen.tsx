@@ -3,7 +3,7 @@ import { CheckIcon, DownloadIcon, MicOffIcon, ScissorsIcon, SparkIcon, WaveIcon 
 import { PlayButton, TimeReadout } from '../components/Transport';
 import { Button, Hint, Notice, Panel, ProgressBar, Segmented, SliderField } from '../components/ui';
 import { Waveform } from '../components/Waveform';
-import { AI_NEEDS, modelVariantFor, type EnvironmentReport } from '../lib/ai/capability';
+import { AI_NEEDS, detectMobile, modelVariantFor, type EnvironmentReport } from '../lib/ai/capability';
 import { MDX_INST_HQ4 } from '../lib/ai/model';
 import { useAbPlayer } from '../lib/audio/useAbPlayer';
 import { DEFAULT_BASIC_OPTIONS, type BasicKaraokeOptions, type ChannelMode } from '../lib/dsp/basicKaraoke';
@@ -11,14 +11,19 @@ import { MONO_WIDTH } from '../lib/dsp/analysis';
 import { formatBytes } from '../lib/media/formats';
 import { basicKaraokeInWorker, analyseInWorker } from '../lib/workers/dspClient';
 import type { Action, ProjectState, Screen, TrackKey } from '../state/project';
-import type { AiKaraoke, AiStatus } from '../state/useAiKaraoke';
+import { restsFor, type AiKaraoke, type AiStatus } from '../state/useAiKaraoke';
 import { usePeaks } from '../state/usePeaks';
+import { downloadKaraokeWav } from '../state/quickDownload';
+import { StepTracker } from '../components/NextStep';
 
 interface Props {
   state: ProjectState;
   dispatch: Dispatch<Action>;
   ai: AiKaraoke;
   go: (s: Screen) => void;
+  downloaded: string | null;
+  onDownloaded: (filename: string) => void;
+  onNewSong: () => void;
 }
 
 /** The model download this device will get: half-precision on capable GPUs. */
@@ -32,7 +37,7 @@ function minutes(sec: number): string {
   return `${m} minute${m === 1 ? '' : 's'}`;
 }
 
-export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
+export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloaded, onNewSong }: Props) {
   const source = state.source!;
   const original = state.audio.status === 'ready' ? state.audio.buffer : null;
   const { stems } = state;
@@ -149,11 +154,12 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-3 sm:p-6">
+      <StepTracker made={stems !== null} downloaded={downloaded !== null} />
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-ember-400">Generate karaoke</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink-100">
-            {stems ? 'Listen and compare' : 'How should we remove the vocals?'}
+            {!stems ? 'Making your karaoke' : downloaded ? 'Your karaoke is downloaded' : 'Your karaoke is ready — listen, then download'}
           </h1>
         </div>
         <p className="max-w-xs truncate text-sm text-ink-400" title={source.file.name}>{source.file.name}</p>
@@ -163,12 +169,7 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
 
       {stems && <ListenCompare state={state} />}
 
-      {stems && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <BigAction icon={<ScissorsIcon width={22} height={22} />} title="Prepare for Competition" text="Trim, fade, set the volume and check the ending." onClick={() => go('prepare')} primary />
-          <BigAction icon={<DownloadIcon width={22} height={22} />} title="Download My Karaoke" text="Save as high-quality WAV or MP3." onClick={() => go('export')} />
-        </div>
-      )}
+      {stems && <DownloadStep state={state} go={go} downloaded={downloaded} onDownloaded={onDownloaded} onNewSong={onNewSong} />}
 
       <div className="flex flex-col gap-4">
         <MethodCard
@@ -188,14 +189,17 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
             onCancel={ai.cancel}
             onRetry={ai.reset}
             onUseBasic={() => void runBasic()}
+            smooth={ai.smooth}
+            onSmooth={ai.setSmooth}
+            estimate={ai.estimate}
           />
         </MethodCard>
 
         <details
-          className="group rounded-xl border border-ink-700/70 bg-ink-900/40 open:border-transparent open:bg-transparent"
+          className="group/basic rounded-xl border border-ink-700/70 bg-ink-900/40 open:border-transparent open:bg-transparent"
           open={aiUnavailable || ai.status.step === 'failed' || state.stems?.method === 'basic' || undefined}
         >
-          <summary className="cursor-pointer list-none px-4 py-3 text-sm text-ink-300 group-open:hidden">
+          <summary className="cursor-pointer list-none px-4 py-3 text-sm text-ink-300 group-open/basic:hidden">
             <span className="font-medium text-ink-200">No-AI option: Basic Karaoke</span> — instant, but usually leaves more of the voice.
             {hasAi && ' Your AI version stays in use unless you switch.'}
           </summary>
@@ -224,7 +228,7 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
               onChange={(strength) => setBasicOpts({ ...basicOpts, strength })}
               disabled={basicBusy}
             />
-            <details className="group rounded-md border border-ink-700 bg-ink-900/60 px-3 py-2 text-sm">
+            <details className="rounded-md border border-ink-700 bg-ink-900/60 px-3 py-2 text-sm">
               <summary className="cursor-pointer text-ink-300 marker:text-ink-500">More options</summary>
               <div className="mt-3 flex flex-col gap-4 pb-1">
                 <SliderField
@@ -344,8 +348,11 @@ function MethodCard({ icon, title, badge, description, active, children }: { ico
 }
 
 function AiPanel({
-  env, status, duration, hasResult, onStart, onConfirm, onCancel, onRetry, onUseBasic,
+  env, status, duration, hasResult, onStart, onConfirm, onCancel, onRetry, onUseBasic, smooth, onSmooth, estimate,
 }: {
+  smooth: boolean;
+  onSmooth: (on: boolean) => void;
+  estimate: AiKaraoke['estimate'];
   env: EnvironmentReport | null;
   status: AiStatus;
   duration: number;
@@ -393,6 +400,7 @@ function AiPanel({
             {' '}A quick test runs first to make sure it works on this device.
           </p>
           <AiNeeds env={env} cached={status.cached} />
+          <SmoothToggle smooth={smooth} onSmooth={onSmooth} estimate={estimate} duration={duration} />
           {status.warnings.length > 0 && (
             <ul className="list-disc space-y-0.5 pl-5 text-xs text-signal-amber">{status.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           )}
@@ -424,20 +432,22 @@ function AiPanel({
       );
     case 'ready': {
       const where = status.backend === 'webgpu' ? 'graphics chip (fast)' : 'processor';
+      const est = estimate(duration) ?? { seconds: status.estimateSec, performance: status.performance };
       return (
         <div className="space-y-3">
           {label}
-          {status.performance === 'reduced' ? (
+          {est.performance === 'reduced' ? (
             <Notice tone="warn">
-              Your device supports AI processing, but it may take longer — about {minutes(status.estimateSec)} for this{' '}
+              Your device supports AI processing, but it may take longer — about {minutes(est.seconds)} for this{' '}
               {minutes(duration)} song. Keep this tab open while it works.
               {status.fallbackReason && <span className="mt-1 block text-xs">({status.fallbackReason})</span>}
             </Notice>
           ) : (
             <p className="text-sm text-ink-200">
-              Model ready on your {where}. This song should take about {minutes(status.estimateSec)}.
+              Model ready on your {where}. This song should take about {minutes(est.seconds)}.
             </p>
           )}
+          <SmoothToggle smooth={smooth} onSmooth={onSmooth} estimate={estimate} duration={duration} />
           {env?.isMobile && <PhoneNotice />}
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={onConfirm}>
@@ -462,11 +472,16 @@ function AiPanel({
           <ProgressBar value={frac} />
           {env?.isMobile && (
             <p className="text-xs text-signal-amber">
-              Your phone may feel slow or pause for a moment while this runs. Keep this tab open and the screen on.
+              {smooth
+                ? 'Smooth mode is on, so your phone should stay usable. Keep this tab open and the screen on.'
+                : 'Your phone may feel slow or pause for a moment while this runs. Turn on Smooth mode next time to avoid this. Keep this tab open and the screen on.'}
             </p>
           )}
           <div className="flex items-center justify-between text-xs text-ink-400">
-            <span>{left !== null ? `About ${minutes(left)} left` : 'Starting…'} · on your {status.backend === 'webgpu' ? 'graphics chip' : 'processor'}</span>
+            <span>
+              {left !== null ? `About ${minutes(left)} left` : 'Starting…'} · on your {status.backend === 'webgpu' ? 'graphics chip' : 'processor'}
+              {smooth ? ' · Smooth mode' : ''}
+            </span>
             <Button variant="ghost" onClick={onCancel}>Cancel</Button>
           </div>
         </div>
@@ -494,6 +509,36 @@ function AiPanel({
         </div>
       );
   }
+}
+
+/** Smooth mode: longer rests between AI steps so the device stays responsive. */
+function SmoothToggle({
+  smooth, onSmooth, estimate, duration,
+}: {
+  smooth: boolean;
+  onSmooth: (on: boolean) => void;
+  estimate: AiKaraoke['estimate'];
+  duration: number;
+}) {
+  const on = estimate(duration, restsFor(true, false));
+  const off = estimate(duration, restsFor(false, detectMobile()));
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-ink-700 bg-ink-900/60 p-3 text-sm">
+      <input type="checkbox" className="mt-1 h-4 w-4 accent-ember-500" checked={smooth} onChange={(e) => onSmooth(e.target.checked)} />
+      <span>
+        <span className="font-medium text-ink-100">Smooth mode</span>
+        <span className="ml-2 rounded-full bg-tide-500/15 px-2 py-px text-[11px] text-tide-300">Recommended on phones</span>
+        <span className="mt-1 block text-ink-300">
+          Takes short breaks while the AI works, so your phone stays responsive. Takes about twice as long.
+          {on && off && (
+            <span className="text-ink-400">
+              {' '}This song: about {minutes(on.seconds)} with Smooth mode, {minutes(off.seconds)} without.
+            </span>
+          )}
+        </span>
+      </span>
+    </label>
+  );
 }
 
 /** What AI karaoke needs, in plain words, shown before the user starts it. */
@@ -622,20 +667,94 @@ function ListenCompare({ state }: { state: ProjectState }) {
   );
 }
 
-function BigAction({ icon, title, text, onClick, primary }: { icon: ReactNode; title: string; text: string; onClick: () => void; primary?: boolean }) {
+/** Step 3: one-click download, then an optional "edit it?" prompt. */
+function DownloadStep({
+  state, go, downloaded, onDownloaded, onNewSong,
+}: {
+  state: ProjectState;
+  go: (s: Screen) => void;
+  downloaded: string | null;
+  onDownloaded: (filename: string) => void;
+  onNewSong: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [finished, setFinished] = useState(false);
+
+  async function download() {
+    setBusy(true);
+    setError(null);
+    try {
+      onDownloaded(await downloadKaraokeWav(state));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!downloaded) {
+    return (
+      <div className="flex flex-col gap-3">
+        <button
+          type="button"
+          onClick={download}
+          disabled={busy}
+          className="flex items-center justify-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-ink-950 transition-colors hover:bg-ember-400 disabled:opacity-70"
+        >
+          <DownloadIcon width={24} height={24} />
+          <span className="text-left">
+            <span className="block text-lg font-semibold">{busy ? 'Preparing your file…' : 'Download my karaoke'}</span>
+            <span className="block text-sm text-ink-900">High-quality WAV — the best choice for competitions</span>
+          </span>
+        </button>
+        {error && <Notice tone="error">{error}</Notice>}
+        <p className="text-center text-sm text-ink-400">
+          <button type="button" className="text-ink-200 underline underline-offset-2" onClick={() => go('export')}>
+            Other formats (MP3, FLAC…)
+          </button>
+          {' · '}
+          <button type="button" className="text-ink-200 underline underline-offset-2" onClick={() => go('prepare')}>
+            Edit before downloading (optional)
+          </button>
+        </p>
+      </div>
+    );
+  }
+
+  if (finished) {
+    return (
+      <div className="flex flex-col items-center gap-3 rounded-xl border border-tide-400/40 bg-tide-500/5 p-5 text-center">
+        <p className="text-lg font-semibold text-ink-100">Enjoy your performance!</p>
+        <p className="text-sm text-ink-300">Your karaoke is saved as {downloaded}.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button variant="primary" onClick={onNewSong}>Make another karaoke</Button>
+          <Button onClick={() => setFinished(false)}>Back</Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex items-center gap-4 rounded-xl border p-4 text-left transition-colors ${
-        primary ? 'border-transparent bg-ember-500 text-ink-950 hover:bg-ember-400' : 'border-ink-600 bg-ink-800 text-ink-100 hover:bg-ink-750'
-      }`}
-    >
-      <span className={primary ? 'text-ink-950' : 'text-ember-400'}>{icon}</span>
-      <span>
-        <span className="block text-base font-semibold">{title}</span>
-        <span className={`block text-sm ${primary ? 'text-ink-900' : 'text-ink-300'}`}>{text}</span>
-      </span>
-    </button>
+    <div className="flex flex-col gap-4 rounded-xl border border-tide-400/40 bg-tide-500/5 p-5">
+      <p className="flex items-center gap-2 text-base font-semibold text-tide-300">
+        <CheckIcon /> Done! {downloaded} is in your downloads.
+      </p>
+      <div>
+        <p className="font-medium text-ink-100">Want to change anything?</p>
+        <p className="mt-1 text-sm text-ink-300">
+          You can cut the start or end, split the song into parts, remove a section, fix leftover singing in one part, add
+          fades or change the volume — then download again.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => go('prepare')}>
+          <ScissorsIcon /> Edit my karaoke
+        </Button>
+        <Button onClick={() => setFinished(true)}>No thanks, I’m finished</Button>
+        <Button variant="ghost" onClick={download} disabled={busy}>{busy ? 'Preparing…' : 'Download again'}</Button>
+      </div>
+    </div>
   );
 }
+

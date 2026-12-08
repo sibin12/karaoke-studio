@@ -36,11 +36,12 @@ export type SeparatorRequest =
       /** Optional override for where ONNX Runtime's .wasm lives ('' = bundled). */
       runtimeBase: string;
       preferGpu: boolean;
-      /** Rest after each model piece so the screen can redraw (phones). */
-      pieceGapMs: number;
     }
-  /** pauseMs: extra rest between song chunks. */
-  | { type: 'separate'; left: Float32Array; right: Float32Array; sampleRate: number; pauseMs: number }
+  /**
+   * pieceGapMs: rest after each of the model's steps so the screen can redraw;
+   * pauseMs: extra rest between song chunks. Both 0 = full speed.
+   */
+  | { type: 'separate'; left: Float32Array; right: Float32Array; sampleRate: number; pauseMs: number; pieceGapMs: number }
   | { type: 'dispose' };
 
 export type SeparatorEvent =
@@ -49,8 +50,10 @@ export type SeparatorEvent =
   | {
       type: 'ready';
       backend: Backend;
-      /** Time for one full chunk (STFT + model + iSTFT), steady state. */
+      /** Time for one full chunk (STFT + model + iSTFT), steady state, with no rests. */
       chunkMs: number;
+      /** Number of model steps per chunk (for estimating time with rests). */
+      steps: number;
       /** Why the GPU wasn't used, if we fell back to the processor. */
       fallbackReason: string | null;
       fromCache: boolean;
