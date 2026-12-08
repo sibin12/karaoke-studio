@@ -29,6 +29,24 @@ jobs:
       # Also copies the FFmpeg.wasm core into public/ffmpeg (postinstall).
       - run: npm ci
 
+      # Build the AI model pieces (download, verify, split, fp16). The 59 MB
+      # source is cached between runs; the build checks the split output
+      # matches the original model exactly.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/requirements-model.txt
+
+      - uses: actions/cache@v4
+        with:
+          path: .model-build/UVR-MDX-NET-Inst_HQ_4.onnx
+          key: mdx-inst-hq4-3c4b5b9b
+
+      - run: pip install -r scripts/requirements-model.txt
+
+      - run: python scripts/build-model.py
+
       - run: npm test
 
       - run: npm run build

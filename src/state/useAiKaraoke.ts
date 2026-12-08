@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { inspectEnvironment, type EnvironmentReport } from '../lib/ai/capability';
+import { inspectEnvironment, modelVariantFor, type EnvironmentReport } from '../lib/ai/capability';
 import { MDX_INST_HQ4 } from '../lib/ai/model';
 import type { Backend } from '../lib/ai/protocol';
 import { estimateSeconds, isModelCached, Separator, SeparatorCancelledError } from '../lib/ai/separatorClient';
@@ -34,8 +34,13 @@ export interface AiResult {
   backend: Backend;
 }
 
-/** Pause between pieces on phones, so the screen keeps updating. */
-const PHONE_PAUSE_MS = 250;
+/**
+ * On phones the GPU running the AI also draws the screen. The model runs in
+ * ~21 small steps; resting after each step lets the screen redraw.
+ */
+const PHONE_STEP_GAP_MS = 32;
+/** Extra rest between song chunks on phones. */
+const PHONE_CHUNK_PAUSE_MS = 100;
 
 interface WakeLockLike {
   release(): Promise<void>;
@@ -70,7 +75,7 @@ export function useAiKaraoke() {
       setStatus({ step: 'unavailable', reasons: report.blockers });
       return;
     }
-    setStatus({ step: 'possible', cached: await isModelCached(), warnings: report.warnings });
+    setStatus({ step: 'possible', cached: await isModelCached(modelVariantFor(report)), warnings: report.warnings });
   }, []);
 
   useEffect(() => {
@@ -94,7 +99,7 @@ export function useAiKaraoke() {
                 : `Running a quick test${where ? ` on your ${where}` : ''}…`;
           setStatus({ step: 'testing', detail });
         }
-      });
+      }, { pieceGapMs: env?.isMobile ? PHONE_STEP_GAP_MS : 0 });
       const estimateSec = estimateSeconds(durationSec, r.chunkMs);
       const ready = {
         step: 'ready' as const,
@@ -117,7 +122,7 @@ export function useAiKaraoke() {
       setStatus({ step: 'failed', message: (err as Error).message, canRetry: true });
       return null;
     }
-  }, [precheck]);
+  }, [precheck, env]);
 
   /** Separate a song. Prepares first if needed. Returns null when cancelled or failed. */
   const run = useCallback(
@@ -138,7 +143,7 @@ export function useAiKaraoke() {
           right,
           buffer.sampleRate,
           (done, total) => setStatus({ step: 'processing', done, total, startedAt, backend: ready.backend }),
-          env?.isMobile ? PHONE_PAUSE_MS : 0,
+          env?.isMobile ? PHONE_CHUNK_PAUSE_MS : 0,
         );
         const result: AiResult = {
           instrumental: toAudioBuffer(out.instrumental, buffer.sampleRate),

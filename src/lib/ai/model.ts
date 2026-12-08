@@ -5,7 +5,12 @@
 export interface SeparationModel {
   id: string;
   name: string;
+  /** Original single-file model (provenance; the app loads the split pieces). */
   url: string;
+  /** Split model manifest, relative to the site root (built by scripts/build-model.py). */
+  manifestPath: string;
+  /** Download size of each variant, for display before the manifest is fetched. */
+  downloadBytes: { fp16: number; fp32: number };
   bytes: number;
   sha256: string;
   sampleRate: number;
@@ -29,6 +34,8 @@ export const MDX_INST_HQ4: SeparationModel = {
   id: 'uvr-mdx-net-inst-hq4',
   name: 'UVR MDX-Net Inst HQ 4',
   url: 'https://huggingface.co/aaatmy/uvr-mdx-net-onnx/resolve/main/UVR-MDX-NET-Inst_HQ_4.onnx',
+  manifestPath: 'models/mdx-inst-hq4/manifest.json',
+  downloadBytes: { fp16: 29_600_000, fp32: 59_100_000 },
   bytes: 59_074_342,
   sha256: '3c4b5b9b05090fdf238f38ba5046813982d50e2a652e9cb3324ea79720c3c9c8',
   sampleRate: 44100,

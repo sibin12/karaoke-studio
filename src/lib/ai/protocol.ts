@@ -2,10 +2,44 @@ import type { SeparationModel } from './model';
 
 export type Backend = 'webgpu' | 'wasm';
 
+/** One piece of the split model (see scripts/build-model.py). */
+export interface ModelPiece {
+  file: string;
+  bytes: number;
+  sha256: string;
+  inputs: string[];
+  outputs: string[];
+  gflop: number;
+}
+
+export interface ModelVariant {
+  pieces: ModelPiece[];
+  bytes: number;
+}
+
+/** public/models/<model>/manifest.json */
+export interface ModelManifest {
+  model: string;
+  input: string;
+  output: string;
+  /** Tiny model used to make the GPU finish queued work between pieces. */
+  flush: string;
+  variants: { fp32: ModelVariant; fp16: ModelVariant };
+}
+
 export type SeparatorRequest =
-  /** runtimeBase: optional override for where ONNX Runtime's .wasm lives ('' = bundled). */
-  | { type: 'prepare'; model: SeparationModel; runtimeBase: string; preferGpu: boolean }
-  /** pauseMs: rest between pieces so a phone's screen can keep updating. */
+  | {
+      type: 'prepare';
+      model: SeparationModel;
+      /** Absolute URL of the model's manifest.json (same site). */
+      manifestUrl: string;
+      /** Optional override for where ONNX Runtime's .wasm lives ('' = bundled). */
+      runtimeBase: string;
+      preferGpu: boolean;
+      /** Rest after each model piece so the screen can redraw (phones). */
+      pieceGapMs: number;
+    }
+  /** pauseMs: extra rest between song chunks. */
   | { type: 'separate'; left: Float32Array; right: Float32Array; sampleRate: number; pauseMs: number }
   | { type: 'dispose' };
 
@@ -20,7 +54,12 @@ export type SeparatorEvent =
       /** Why the GPU wasn't used, if we fell back to the processor. */
       fallbackReason: string | null;
       fromCache: boolean;
+      variant: 'fp16' | 'fp32';
+      /** Longest single model step: about how long the screen may wait. */
+      longestStepMs: number;
+      /** Time of each model step in the test chunk (diagnostics). */
+      stepMs: number[];
     }
-  | { type: 'progress'; done: number; total: number }
+  | { type: 'progress'; done: number; total: number; longestStepMs?: number }
   | { type: 'result'; instrumental: [Float32Array, Float32Array]; vocals: [Float32Array, Float32Array] }
   | { type: 'error'; stage: 'download' | 'load' | 'test' | 'separate'; message: string };

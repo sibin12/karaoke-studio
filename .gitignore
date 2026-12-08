@@ -3,3 +3,5 @@ dist
 public/ffmpeg
 *.tsbuildinfo
 test-media
+.model-build
+public/models

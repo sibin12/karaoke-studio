@@ -60,6 +60,33 @@ YouTube links can be **previewed** in YouTube's own player. The app does not dow
 
 Why this model and not Demucs: the HTDemucs ONNX exports we checked are 126–316 MB. The single-file export failed to load in ONNX Runtime Web with an out-of-memory error (`bad_alloc`). The browser-proven build is 21 chained graphs that need an external STFT. A 59 MB, single-graph instrumental model was the realistic choice.
 
+### Split, half-precision model (smooth on phones)
+
+`scripts/build-model.py` (`npm run models`; run automatically by the deploy workflow) turns the 59 MB original into:
+- **Two versions:**
+  - **fp16 (half precision), 29.6 MB:** used on graphics chips that support `shader-f16`.
+  - **fp32, 59.1 MB:** used for the CPU and older GPUs.
+- **21 pieces per version,** cut where the compute balances out (at most about 40 GFLOP per piece; the largest single operation is about 40 GFLOP).
+- **A tiny `flush.onnx`.**
+- **A `manifest.json`** listing each piece's size, SHA-256, inputs and outputs.
+
+**Why it's split.** On phones the graphics chip that runs the AI also draws the screen. As one model run, each 6 s chunk kept the GPU busy for seconds, which froze the phone. The worker now:
+1. runs the pieces one at a time, keeping intermediate values on the GPU;
+2. after each piece, runs the flush model with its result read back. ONNX Runtime only submits GPU work in batches of 16 operations, so this forces the queued work to be submitted and finished, and gives a real pause point;
+3. on phones, rests 32 ms per piece so the screen can redraw.
+
+**Measured on the development laptop (Intel Iris Xe, WebGPU):**
+
+| | Longest single GPU step (≈ longest screen freeze) | Time per 5.9 s chunk |
+| --- | --- | --- |
+| Original single model, fp32 | 2,550 ms | 2.55 s |
+| Split, fp16 | **137 ms** (steps 31–137 ms) | **1.81 s** |
+
+**Verified:**
+- The fp32 pieces chained together reproduce the original model **exactly**: a max difference of 0.0, checked on every build.
+- On a sung part of the test song, fp16 GPU karaoke differs from fp32 CPU karaoke by −43 dB, about 41 dB below the voice being removed.
+- Phones haven't been measured. Expect the same pattern, with somewhat slower steps.
+
 ### Pipeline (`src/lib/ai/`)
 
 - **STFT/iSTFT in TypeScript.** n_fft 5120, hop 1024, periodic Hann window, `center=True` with reflect padding, matching `torch.stft`. The 5120-point FFT is a mixed-radix implementation (5 × 1024). Left and right are transformed together in one complex FFT.
@@ -67,7 +94,7 @@ Why this model and not Demucs: the HTDemucs ONNX exports we checked are 126–31
 - **Chunking.** 261,120-sample chunks (5.9 s). 2,560 samples are discarded at each chunk edge, as UVR does. Neighbouring chunks also overlap by 16,384 samples (0.37 s) and are cross-faded, so there are no seams. A test checks that differing chunks blend without any step.
 - **Level.** UVR's compensation factor (1.019) is applied to the model's stem. If a stem would go past full scale (a loud master can overshoot slightly), it is scaled down just enough, so a WAV export never hard-clips.
 - **Off the main thread.** Everything runs in `separator.worker.ts`. Cancelling terminates the worker, which frees all of its memory. After a successful run the model is unloaded (it uses about 1 GB).
-- **Download and cache.** The model is downloaded once with progress, checked against its SHA-256, and stored in Cache Storage (`karaoke-studio-models-v1`) for later visits.
+- **Download and cache.** The model pieces come from this site (`public/models/`, built at deploy time from the Hugging Face original). They download once with progress, each piece is checked against its SHA-256, and they are stored in Cache Storage (`karaoke-studio-models-v2`) for later visits. The older single-file cache is deleted.
 
 ### Device check
 
@@ -164,7 +191,7 @@ Notes:
 - **No special headers are needed.** Both FFmpeg and ONNX Runtime run single-threaded, so the site doesn't need cross-origin isolation (COOP/COEP), and the YouTube embed keeps working.
 - **Optional speed-up for CPU-only devices.** Serving with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` turns on multi-threaded WASM inference; the worker then uses up to 4 threads. This breaks the YouTube embed.
 - **Large files.** `ffmpeg-core.wasm` (31 MB) and ONNX Runtime's `.wasm` (29.5 MB) are each over Cloudflare Pages' 25 MiB per-file limit. Use Netlify, Vercel, GitHub Pages or S3.
-- **The AI model** is fetched at runtime from `huggingface.co` (the CDN supports cross-origin requests). To self-host it, put the `.onnx` file on your own origin and change `url` in `src/lib/ai/model.ts`; the SHA-256 check still applies.
+- **The AI model** is served from the site itself (`public/models/mdx-inst-hq4/`). The build creates it with `npm run models`, which needs Python 3 and `pip install -r scripts/requirements-model.txt`, and downloads the original from Hugging Face once. The GitHub Actions workflow does this automatically. Without it, AI karaoke reports that the model list can't be loaded, and Basic Karaoke still works.
 
 ## Architecture
 

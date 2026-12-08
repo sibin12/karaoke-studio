@@ -2,89 +2,230 @@
 import * as ort from 'onnxruntime-web';
 import { ChunkAssembler, planChunks, readChunk } from './chunking';
 import { chunkSamples, chunkTrim, CROSSFADE_SAMPLES, type SeparationModel } from './model';
-import type { Backend, SeparatorEvent, SeparatorRequest } from './protocol';
+import type { Backend, ModelManifest, ModelVariant, SeparatorEvent, SeparatorRequest } from './protocol';
 import { Stft } from './stft';
 
 /**
  * Runs the separation model locally with ONNX Runtime Web. Audio never
- * leaves the device; the only network request is the one-time model
- * download, which is then kept in the browser's Cache Storage.
+ * leaves the device; the only network requests are the one-time model
+ * downloads (same site), kept in the browser's Cache Storage.
+ *
+ * The model is split into ~21 pieces (scripts/build-model.py). Running one
+ * piece at a time, and waiting for the graphics chip to finish each one,
+ * leaves gaps in which the screen can redraw — on phones the GPU that runs
+ * the AI is also the one that draws the screen.
  */
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
-const CACHE_NAME = 'karaoke-studio-models-v1';
+const CACHE_NAME = 'karaoke-studio-models-v2';
 
-let session: ort.InferenceSession | null = null;
+// Minimal WebGPU shapes (the project doesn't pull in @webgpu/types).
+interface GpuAdapterLike {
+  features: { has(name: string): boolean };
+  limits: Record<string, number>;
+  requestDevice(desc: { requiredFeatures?: string[]; requiredLimits?: Record<string, number> }): Promise<GpuDeviceLike>;
+}
+interface GpuDeviceLike {
+  queue: { onSubmittedWorkDone(): Promise<void> };
+  destroy(): void;
+}
+
+interface Piece {
+  session: ort.InferenceSession;
+  inputs: string[];
+  outputs: string[];
+}
+
+let pieces: Piece[] = [];
+/** One-number model run after each piece to make the GPU finish its queued work. */
+let flushSession: ort.InferenceSession | null = null;
+const flushInput = new Float32Array([1]);
+let manifest: ModelManifest | null = null;
 let model: SeparationModel | null = null;
 let stft: Stft | null = null;
+let backend: Backend = 'wasm';
+let device: GpuDeviceLike | null = null;
+/** Index of the last piece that reads each tensor, so it can be freed right after. */
+let lastUse = new Map<string, number>();
+/** Rest after each piece, so the screen can redraw (phones). */
+let pieceGapMs = 0;
+/** Longest single piece in the last run, in ms (how long the screen may have waited). */
+let longestPieceMs = 0;
+/** Per-piece times of the most recent chunk (diagnostics). */
+let stepTimes: number[] = [];
+let manifestBase = '';
 
 function emit(ev: SeparatorEvent, transfer: Transferable[] = []) {
   ctx.postMessage(ev, transfer);
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 ctx.onmessage = async (e: MessageEvent<SeparatorRequest>) => {
   const req = e.data;
-  if (req.type === 'prepare') await prepare(req.model, req.runtimeBase, req.preferGpu);
+  if (req.type === 'prepare') await prepare(req);
   else if (req.type === 'separate') await separate(req.left, req.right, req.sampleRate, req.pauseMs);
-  else if (req.type === 'dispose') {
-    await session?.release().catch(() => undefined);
-    session = null;
-  }
+  else if (req.type === 'dispose') await releaseAll();
 };
+
+async function releaseAll() {
+  for (const p of pieces) await p.session.release().catch(() => undefined);
+  pieces = [];
+  await flushSession?.release().catch(() => undefined);
+  flushSession = null;
+}
 
 // ---------- model download + cache ----------
 
-async function loadModelBytes(m: SeparationModel): Promise<{ bytes: Uint8Array; fromCache: boolean }> {
+async function loadVariant(base: string, variant: ModelVariant): Promise<{ files: Uint8Array<ArrayBuffer>[]; fromCache: boolean }> {
+  // Free the space used by the older single-file model, if any.
+  await caches?.delete('karaoke-studio-models-v1').catch(() => false);
   const cache = typeof caches === 'object' ? await caches.open(CACHE_NAME).catch(() => null) : null;
-  const cached = await cache?.match(m.url);
-  if (cached) {
-    const bytes = new Uint8Array(await cached.arrayBuffer());
-    emit({ type: 'download', loaded: bytes.byteLength, total: bytes.byteLength, fromCache: true });
-    if (bytes.byteLength === m.bytes) return { bytes, fromCache: true };
-    await cache?.delete(m.url); // corrupt entry; download again
-  }
-
-  const res = await fetch(m.url, { mode: 'cors', credentials: 'omit' });
-  if (!res.ok || !res.body) throw new Error(`Model download failed (HTTP ${res.status}).`);
-  const total = Number(res.headers.get('content-length')) || m.bytes;
-  const bytes = new Uint8Array(total);
-  const reader = res.body.getReader();
+  const total = variant.bytes;
   let loaded = 0;
+  let downloaded = false;
   let lastEmit = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (loaded + value.byteLength > bytes.byteLength) throw new Error('Model download is larger than expected.');
-    bytes.set(value, loaded);
-    loaded += value.byteLength;
-    const now = performance.now();
-    if (now - lastEmit > 100) {
-      emit({ type: 'download', loaded, total, fromCache: false });
-      lastEmit = now;
+  const files: Uint8Array<ArrayBuffer>[] = [];
+
+  for (const piece of variant.pieces) {
+    const url = new URL(piece.file, base).href;
+    let bytes: Uint8Array<ArrayBuffer> | null = null;
+    const hit = await cache?.match(url);
+    if (hit) {
+      const b = new Uint8Array(await hit.arrayBuffer());
+      if (b.byteLength === piece.bytes) bytes = b;
+      else await cache?.delete(url);
     }
+    if (!bytes) {
+      downloaded = true;
+      const res = await fetch(url, { credentials: 'omit' });
+      if (!res.ok || !res.body) throw new Error(`Model download failed (HTTP ${res.status}).`);
+      bytes = new Uint8Array(piece.bytes);
+      const reader = res.body.getReader();
+      let off = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (off + value.byteLength > bytes.byteLength) throw new Error('Model download is larger than expected.');
+        bytes.set(value, off);
+        off += value.byteLength;
+        const now = performance.now();
+        if (now - lastEmit > 100) {
+          emit({ type: 'download', loaded: loaded + off, total, fromCache: false });
+          lastEmit = now;
+        }
+      }
+      if (off !== piece.bytes) throw new Error('Model download was incomplete.');
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      if (digest !== piece.sha256) throw new Error('A downloaded model file failed its integrity check and was discarded.');
+      await cache
+        ?.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }))
+        .catch(() => undefined); // storage full: still usable this session
+    }
+    loaded += piece.bytes;
+    files.push(bytes);
+    emit({ type: 'download', loaded, total, fromCache: !downloaded });
   }
-  emit({ type: 'download', loaded, total, fromCache: false });
-  if (loaded !== m.bytes) throw new Error(`Model download was incomplete (${loaded} of ${m.bytes} bytes).`);
+  return { files, fromCache: !downloaded };
+}
 
-  emit({ type: 'stage', stage: 'verifying' });
-  const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  if (digest !== m.sha256) throw new Error('The downloaded model failed its integrity check and was discarded.');
+// ---------- WebGPU device ----------
 
-  await cache
-    ?.put(m.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }))
-    .catch(() => undefined); // storage full: still usable this session
-  return { bytes, fromCache: false };
+/**
+ * Create the GPU device ourselves: we need it to wait for the GPU between
+ * pieces, the half-precision feature, and buffer limits big enough for the
+ * model's largest tensors (~223 MB, above WebGPU's 128 MB default).
+ */
+async function createGpuDevice(): Promise<{ device: GpuDeviceLike; f16: boolean } | null> {
+  const gpu = (navigator as Navigator & { gpu?: { requestAdapter(o?: object): Promise<GpuAdapterLike | null> } }).gpu;
+  if (!gpu) return null;
+  const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) return null;
+  const f16 = adapter.features.has('shader-f16');
+  const requiredFeatures = ['shader-f16', 'subgroups', 'timestamp-query'].filter((f) => adapter.features.has(f));
+  const requiredLimits: Record<string, number> = {};
+  for (const key of [
+    'maxBufferSize',
+    'maxStorageBufferBindingSize',
+    'maxComputeWorkgroupStorageSize',
+    'maxComputeInvocationsPerWorkgroup',
+    'maxComputeWorkgroupSizeX',
+    'maxComputeWorkgroupSizeY',
+    'maxComputeWorkgroupSizeZ',
+    'maxComputeWorkgroupsPerDimension',
+  ]) {
+    const v = adapter.limits[key];
+    if (typeof v === 'number') requiredLimits[key] = v;
+  }
+  const dev = await adapter.requestDevice({ requiredFeatures, requiredLimits });
+  return { device: dev, f16 };
 }
 
 // ---------- inference ----------
 
-async function createSession(bytes: Uint8Array, backend: Backend): Promise<ort.InferenceSession> {
-  return ort.InferenceSession.create(bytes, {
-    executionProviders: [backend],
-    graphOptimizationLevel: 'all',
-    freeDimensionOverrides: { batch_size: 1 },
-  });
+async function createPieces(files: Uint8Array<ArrayBuffer>[], variant: ModelVariant, be: Backend) {
+  await releaseAll();
+  const out: Piece[] = [];
+  for (const [i, bytes] of files.entries()) {
+    const info = variant.pieces[i]!;
+    const last = i === files.length - 1;
+    const session = await ort.InferenceSession.create(bytes, {
+      executionProviders: [be],
+      graphOptimizationLevel: 'all',
+      freeDimensionOverrides: { batch_size: 1 },
+      // Keep values between pieces on the GPU; only the final output comes back.
+      ...(be === 'webgpu' && !last ? { preferredOutputLocation: 'gpu-buffer' as const } : {}),
+    });
+    out.push({ session, inputs: info.inputs, outputs: info.outputs });
+  }
+  pieces = out;
+  if (be === 'webgpu' && manifestBase) {
+    const res = await fetch(new URL(manifest!.flush, manifestBase).href, { credentials: 'omit' });
+    flushSession = await ort.InferenceSession.create(new Uint8Array(await res.arrayBuffer()), { executionProviders: ['webgpu'] });
+  }
+  lastUse = new Map();
+  pieces.forEach((p, i) => p.inputs.forEach((name) => lastUse.set(name, i)));
+}
+
+/** Run all pieces for one input tensor, resting between pieces. */
+async function runPieces(input: ort.Tensor): Promise<Float32Array> {
+  const m = manifest!;
+  const values = new Map<string, ort.Tensor>([[m.input, input]]);
+  stepTimes = [];
+  for (const [i, piece] of pieces.entries()) {
+    const t0 = performance.now();
+    const feeds: Record<string, ort.Tensor> = {};
+    for (const name of piece.inputs) {
+      const v = values.get(name);
+      if (!v) throw new Error(`Missing model value ${name}`);
+      feeds[name] = v;
+    }
+    const res = await piece.session.run(feeds);
+    for (const name of piece.outputs) values.set(name, res[name]!);
+    // Free everything this piece was the last to read.
+    for (const name of piece.inputs) {
+      if (lastUse.get(name) === i && name !== m.input) {
+        values.get(name)?.dispose();
+        values.delete(name);
+      }
+    }
+    // ONNX Runtime only submits GPU work in batches of 16 operations, so the
+    // tail of each piece would otherwise wait and pile up. Reading back one
+    // number submits everything queued and waits until the GPU has finished.
+    if (flushSession) {
+      const r = await flushSession.run({ x: new ort.Tensor('float32', flushInput, [1]) });
+      r.y?.dispose();
+    } else if (device) await device.queue.onSubmittedWorkDone();
+    stepTimes.push(performance.now() - t0);
+    longestPieceMs = Math.max(longestPieceMs, performance.now() - t0);
+    if (pieceGapMs > 0) await sleep(pieceGapMs);
+  }
+  const out = values.get(m.output);
+  if (!out) throw new Error('Model produced no output');
+  const data = (await out.getData()) as Float32Array;
+  values.forEach((v) => v.dispose());
+  return data;
 }
 
 /** STFT → model → iSTFT for one chunk of stereo audio. */
@@ -107,12 +248,8 @@ async function runChunk(left: Float32Array, right: Float32Array): Promise<[Float
     }
   }
   const tensor = new ort.Tensor('float32', input, [1, 4, m.dimF, m.dimT]);
-  const out = await session!.run({ [m.inputName]: tensor });
+  const data = await runPieces(tensor);
   tensor.dispose();
-  const result = out[m.outputName];
-  if (!result) throw new Error(`Model output "${m.outputName}" missing`);
-  const data = (await result.getData()) as Float32Array;
-  result.dispose();
 
   for (let t = 0; t < m.dimT; t += 1) {
     for (let f = 0; f < m.dimF; f += 1) {
@@ -155,82 +292,91 @@ function checkOutput(out: Float32Array[], inp: Float32Array[]): string | null {
       ei += inp[c]![i]! ** 2;
     }
   }
-  const ratio = eo / Math.max(ei, 1e-12);
-  if (ratio > 100) return 'the model output was implausibly loud';
+  if (eo / Math.max(ei, 1e-12) > 100) return 'the model output was implausibly loud';
   return null;
 }
 
-async function tryBackend(bytes: Uint8Array, backend: Backend): Promise<number> {
-  emit({ type: 'stage', stage: 'loading', backend });
-  await session?.release().catch(() => undefined);
-  session = await createSession(bytes, backend);
-  emit({ type: 'stage', stage: 'testing', backend });
-  const n = chunkSamples(model!);
-  const [l, r] = testSignal(n, model!.sampleRate);
+/** Load a variant on a backend and time a real test chunk. Throws on failure. */
+async function tryBackend(base: string, variantName: 'fp16' | 'fp32', be: Backend) {
+  const variant = manifest!.variants[variantName];
+  const { files, fromCache } = await loadVariant(base, variant);
+  emit({ type: 'stage', stage: 'loading', backend: be });
+  await createPieces(files, variant, be);
+  emit({ type: 'stage', stage: 'testing', backend: be });
+  const [l, r] = testSignal(chunkSamples(model!), model!.sampleRate);
+  longestPieceMs = 0;
   let t0 = performance.now();
-  let out = await runChunk(l, r);
+  const out = await runChunk(l, r);
   let ms = performance.now() - t0;
   const problem = checkOutput(out, [l, r]);
   if (problem) throw new Error(problem);
-  if (backend === 'webgpu') {
+  if (be === 'webgpu') {
     // The first GPU run includes shader compilation; time a second one.
+    longestPieceMs = 0;
     t0 = performance.now();
-    out = await runChunk(l, r);
+    await runChunk(l, r);
     ms = performance.now() - t0;
   }
-  return ms;
+  return { ms, fromCache, variant: variantName, longest: longestPieceMs };
 }
 
-async function prepare(m: SeparationModel, runtimeBase: string, preferGpu: boolean) {
-  model = m;
-  stft = new Stft(m.nFft, m.hop);
-  // The engine's .wasm is bundled by Vite (same origin, hashed filename);
-  // only override when a deployment explicitly provides another location.
-  if (runtimeBase) ort.env.wasm.wasmPaths = runtimeBase;
+async function prepare(req: Extract<SeparatorRequest, { type: 'prepare' }>) {
+  model = req.model;
+  stft = new Stft(model.nFft, model.hop);
+  pieceGapMs = req.pieceGapMs;
+  if (req.runtimeBase) ort.env.wasm.wasmPaths = req.runtimeBase;
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   ort.env.logLevel = 'error';
 
-  let bytes: Uint8Array;
-  let fromCache = false;
   try {
-    ({ bytes, fromCache } = await loadModelBytes(m));
+    const res = await fetch(req.manifestUrl, { credentials: 'omit' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    manifest = (await res.json()) as ModelManifest;
   } catch (err) {
-    emit({ type: 'error', stage: 'download', message: (err as Error).message || 'Model download failed.' });
+    emit({ type: 'error', stage: 'download', message: `Couldn’t load the AI model list (${(err as Error).message}).` });
     return;
   }
+  const base = new URL('.', req.manifestUrl).href;
+  manifestBase = base;
 
   let fallbackReason: string | null = null;
-  const gpu = (navigator as Navigator & { gpu?: unknown }).gpu;
-  if (preferGpu && gpu) {
+  if (req.preferGpu) {
     try {
-      const chunkMs = await tryBackend(bytes, 'webgpu');
-      emit({ type: 'ready', backend: 'webgpu', chunkMs, fallbackReason: null, fromCache });
+      const gpu = await createGpuDevice();
+      if (!gpu) throw new Error('WebGPU is not available in this browser.');
+      device = gpu.device;
+      ort.env.webgpu.device = gpu.device as unknown as typeof ort.env.webgpu.device extends Promise<infer D> ? D : never;
+      backend = 'webgpu';
+      const r = await tryBackend(base, gpu.f16 ? 'fp16' : 'fp32', 'webgpu');
+      emit({ type: 'ready', backend, chunkMs: r.ms, fallbackReason: null, fromCache: r.fromCache, variant: r.variant, longestStepMs: r.longest, stepMs: stepTimes.map(Math.round) });
       return;
     } catch (err) {
-      fallbackReason = `GPU test failed: ${(err as Error).message}`;
+      fallbackReason = `GPU: ${(err as Error).message}`;
+      await releaseAll();
+      device?.destroy();
+      device = null;
     }
-  } else if (preferGpu) {
-    fallbackReason = 'WebGPU is not available in this browser.';
   }
 
   try {
-    const chunkMs = await tryBackend(bytes, 'wasm');
-    emit({ type: 'ready', backend: 'wasm', chunkMs, fallbackReason, fromCache });
+    backend = 'wasm';
+    const r = await tryBackend(base, 'fp32', 'wasm');
+    emit({ type: 'ready', backend, chunkMs: r.ms, fallbackReason, fromCache: r.fromCache, variant: r.variant, longestStepMs: r.longest, stepMs: stepTimes.map(Math.round) });
   } catch (err) {
-    await session?.release().catch(() => undefined);
-    session = null;
+    await releaseAll();
     const msg = (err as Error).message || String(err);
+    const memory = /memory|alloc|OOM/i.test(msg);
     emit({
       type: 'error',
-      stage: /memory|alloc|OOM/i.test(msg) ? 'load' : 'test',
-      message: /memory|alloc|OOM/i.test(msg) ? `Not enough memory to run the AI model (${msg}).` : `The AI test failed: ${msg}`,
+      stage: /download|integrity|HTTP/i.test(msg) ? 'download' : memory ? 'load' : 'test',
+      message: memory ? `Not enough memory to run the AI model (${msg}).` : /download|integrity|HTTP/i.test(msg) ? msg : `The AI test failed: ${msg}`,
     });
   }
 }
 
 async function separate(left: Float32Array, right: Float32Array, sampleRate: number, pauseMs = 0) {
   const m = model;
-  if (!session || !m) {
+  if (!pieces.length || !m) {
     emit({ type: 'error', stage: 'separate', message: 'The AI model is not loaded.' });
     return;
   }
@@ -241,14 +387,13 @@ async function separate(left: Float32Array, right: Float32Array, sampleRate: num
   try {
     const plan = planChunks(left.length, chunkSamples(m), chunkTrim(m), CROSSFADE_SAMPLES);
     const asm = new ChunkAssembler(plan, 2);
+    longestPieceMs = 0;
     emit({ type: 'progress', done: 0, total: plan.starts.length });
     for (let i = 0; i < plan.starts.length; i += 1) {
       const out = await runChunk(readChunk(plan, left, i), readChunk(plan, right, i));
       asm.add(i, out);
-      emit({ type: 'progress', done: i + 1, total: plan.starts.length });
-      // On phones the graphics chip also draws the screen: give it a moment
-      // between pieces so the phone stays usable.
-      if (pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
+      emit({ type: 'progress', done: i + 1, total: plan.starts.length, longestStepMs: longestPieceMs });
+      if (pauseMs > 0) await sleep(pauseMs);
     }
     const [il, ir] = asm.finish() as [Float32Array, Float32Array];
     // UVR scales the model's stem by a per-model compensation factor.

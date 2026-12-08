@@ -129,6 +129,8 @@ export function HomeScreen({ source, onFile, onIntent, go, youtubeId, onYouTube 
 
       {error && <Notice tone="error">{error}</Notice>}
 
+      <SongFileHelp />
+
       <p className="flex items-start justify-center gap-2 text-center text-sm text-ink-400">
         <LockIcon className="mt-0.5 shrink-0 text-tide-400" />
         Your files stay on this device. Nothing is uploaded, and nothing is kept after you close the tab.
@@ -217,5 +219,51 @@ function ActionCard({
         <span className={`mt-1 block text-sm ${primary ? 'text-ink-900' : 'text-ink-300'}`}>{text}</span>
       </span>
     </button>
+  );
+}
+
+/** Where people can legitimately get an audio file for their song. */
+function SongFileHelp() {
+  return (
+    <details className="group rounded-xl border border-ink-700/70 bg-ink-850">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm text-ink-200">
+        <span>
+          <span className="font-medium text-ink-100">Where can I get my song file?</span> Tips for finding a file you can use.
+        </span>
+        <span className="text-ink-400 group-open:hidden">Show</span>
+        <span className="hidden text-ink-400 group-open:inline">Hide</span>
+      </summary>
+      <div className="grid gap-3 border-t border-ink-700/70 p-4 text-sm leading-relaxed text-ink-300 sm:grid-cols-2">
+        <HelpItem title="Buy the song as a file">
+          Stores like iTunes, Amazon Music (MP3 store) and Bandcamp sell songs as files you keep. It’s usually cheap and gives
+          the best sound quality for karaoke.
+        </HelpItem>
+        <HelpItem title="Look for an official karaoke version">
+          Many artists and labels publish karaoke or instrumental tracks. For competitions, ask the organisers — they often
+          provide the backing track.
+        </HelpItem>
+        <HelpItem title="Use a file you already have">
+          A song saved on your phone or computer, from a CD, or a recording you or your group made yourselves.
+        </HelpItem>
+        <HelpItem title="Use music you’re allowed to use">
+          Some artists offer free downloads or give permission — check their website or the video description for an
+          official download link.
+        </HelpItem>
+        <p className="text-xs text-ink-400 sm:col-span-2">
+          This app can’t download from YouTube or other streaming sites, and we don’t recommend “video downloader” websites:
+          downloading breaks YouTube’s terms, and those sites often show misleading ads or unsafe downloads. You can still
+          preview a YouTube video below while you work on your own file.
+        </p>
+      </div>
+    </details>
+  );
+}
+
+function HelpItem({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="rounded-lg bg-ink-900/60 p-3">
+      <p className="font-medium text-ink-100">{title}</p>
+      <p className="mt-1">{children}</p>
+    </div>
   );
 }

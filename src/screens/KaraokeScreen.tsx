@@ -3,7 +3,7 @@ import { CheckIcon, DownloadIcon, MicOffIcon, ScissorsIcon, SparkIcon, WaveIcon 
 import { PlayButton, TimeReadout } from '../components/Transport';
 import { Button, Hint, Notice, Panel, ProgressBar, Segmented, SliderField } from '../components/ui';
 import { Waveform } from '../components/Waveform';
-import { AI_NEEDS, type EnvironmentReport } from '../lib/ai/capability';
+import { AI_NEEDS, modelVariantFor, type EnvironmentReport } from '../lib/ai/capability';
 import { MDX_INST_HQ4 } from '../lib/ai/model';
 import { useAbPlayer } from '../lib/audio/useAbPlayer';
 import { DEFAULT_BASIC_OPTIONS, type BasicKaraokeOptions, type ChannelMode } from '../lib/dsp/basicKaraoke';
@@ -19,6 +19,11 @@ interface Props {
   dispatch: Dispatch<Action>;
   ai: AiKaraoke;
   go: (s: Screen) => void;
+}
+
+/** The model download this device will get: half-precision on capable GPUs. */
+function downloadSize(env: EnvironmentReport | null): number {
+  return MDX_INST_HQ4.downloadBytes[env ? modelVariantFor(env) : 'fp32'];
 }
 
 function minutes(sec: number): string {
@@ -271,7 +276,7 @@ export function KaraokeScreen({ state, dispatch, ai, go }: Props) {
       </div>
 
       <p className="text-xs leading-relaxed text-ink-500">
-        AI model: {MDX_INST_HQ4.name} ({formatBytes(MDX_INST_HQ4.bytes)}, downloaded once from Hugging Face and stored in your browser).
+        AI model: {MDX_INST_HQ4.name} ({formatBytes(downloadSize(ai.env))}, downloaded once from this site and stored in your browser).
         {' '}{MDX_INST_HQ4.credit} Licence: {MDX_INST_HQ4.license}. Your audio is processed on this device and never uploaded.
       </p>
     </div>
@@ -384,7 +389,7 @@ function AiPanel({
           {label}
           <p className="text-sm text-ink-200">
             Your browser supports AI karaoke generation. AI processing is available.
-            {status.cached ? ' The AI model is already saved on this device.' : ` The first time, the AI model (${formatBytes(MDX_INST_HQ4.bytes)}) is downloaded and saved for next time.`}
+            {status.cached ? ' The AI model is already saved on this device.' : ` The first time, the AI model (${formatBytes(downloadSize(env))}) is downloaded and saved for next time.`}
             {' '}A quick test runs first to make sure it works on this device.
           </p>
           <AiNeeds env={env} cached={status.cached} />
@@ -392,7 +397,7 @@ function AiPanel({
             <ul className="list-disc space-y-0.5 pl-5 text-xs text-signal-amber">{status.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           )}
           <Button variant={hasResult ? 'subtle' : 'primary'} className="w-full py-2.5" onClick={onStart}>
-            {hasResult ? 'Run AI Karaoke again' : status.cached ? 'Start AI Karaoke' : `Start AI Karaoke · ${formatBytes(MDX_INST_HQ4.bytes)} one-time download`}
+            {hasResult ? 'Run AI Karaoke again' : status.cached ? 'Start AI Karaoke' : `Start AI Karaoke · ${formatBytes(downloadSize(env))} one-time download`}
           </Button>
         </div>
       );
@@ -502,7 +507,7 @@ function AiNeeds({ env, cached }: { env: EnvironmentReport | null; cached: boole
           {env?.deviceMemoryGb ? ` · this device reports ${env.deviceMemoryGb >= 8 ? '8 GB or more' : `${env.deviceMemoryGb} GB`}` : ''}
         </li>
         <li>
-          <span className="text-ink-400">Storage:</span> {cached ? 'already saved' : `about ${AI_NEEDS.storageMb} MB, once`}
+          <span className="text-ink-400">Storage:</span> {cached ? 'already saved' : `about ${formatBytes(downloadSize(env))}, once`}
         </li>
         <li>
           <span className="text-ink-400">Graphics chip (WebGPU):</span>{' '}

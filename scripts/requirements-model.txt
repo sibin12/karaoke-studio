@@ -1,0 +1,5 @@
+# Tools for scripts/build-model.py (model split + fp16). Not needed at runtime.
+numpy==2.2.6
+onnx==1.23.2
+onnxconverter-common==1.16.0
+onnxruntime==1.23.2

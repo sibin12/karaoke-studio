@@ -10,7 +10,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
-    "postinstall": "node scripts/copy-runtime.mjs"
+    "postinstall": "node scripts/copy-runtime.mjs",
+    "models": "python3 scripts/build-model.py"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",

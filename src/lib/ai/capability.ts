@@ -10,6 +10,8 @@ export interface EnvironmentReport {
   workers: boolean;
   cacheApi: boolean;
   webgpu: 'unavailable' | 'no-adapter' | 'available';
+  /** The GPU can do half-precision maths (smaller, faster model). */
+  gpuF16: boolean;
   gpuDescription: string | null;
   /** navigator.deviceMemory in GB (Chromium only; capped at 8). */
   deviceMemoryGb: number | null;
@@ -29,13 +31,15 @@ export interface EnvironmentReport {
 const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
 
 interface GpuLike {
-  requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string; description?: string } } | null>;
+  requestAdapter(): Promise<{
+    info?: { vendor?: string; architecture?: string; description?: string };
+    features?: { has(name: string): boolean };
+  } | null>;
 }
 
 /** What the AI needs, shown to users before they start it. */
 export const AI_NEEDS = {
   ramGb: 1.5,
-  storageMb: 60,
 };
 
 export function detectMobile(): boolean {
@@ -44,6 +48,11 @@ export function detectMobile(): boolean {
   if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
   // iPadOS reports itself as a Mac; touch support gives it away.
   return /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+}
+
+/** Which model variant this device will download. */
+export function modelVariantFor(env: Pick<EnvironmentReport, 'webgpu' | 'gpuF16'>): 'fp16' | 'fp32' {
+  return env.webgpu === 'available' && env.gpuF16 ? 'fp16' : 'fp32';
 }
 
 export async function inspectEnvironment(modelBytes: number): Promise<EnvironmentReport> {
@@ -59,11 +68,13 @@ export async function inspectEnvironment(modelBytes: number): Promise<Environmen
 
   let webgpu: EnvironmentReport['webgpu'] = 'unavailable';
   let gpuDescription: string | null = null;
+  let gpuF16 = false;
   const gpu = (navigator as Navigator & { gpu?: GpuLike }).gpu;
   if (gpu) {
     try {
       const adapter = await gpu.requestAdapter();
       webgpu = adapter ? 'available' : 'no-adapter';
+      gpuF16 = adapter?.features?.has('shader-f16') ?? false;
       const info = adapter?.info;
       if (info) gpuDescription = [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || null;
     } catch {
@@ -105,5 +116,5 @@ export async function inspectEnvironment(modelBytes: number): Promise<Environmen
     warnings.push('Browser storage is nearly full, so the model may not be saved for next time.');
   }
 
-  return { webAssembly, simd, workers, cacheApi, webgpu, gpuDescription, deviceMemoryGb, cores, crossOriginIsolated: self.crossOriginIsolated === true, storageFree, isMobile, blockers, warnings };
+  return { webAssembly, simd, workers, cacheApi, webgpu, gpuF16, gpuDescription, deviceMemoryGb, cores, crossOriginIsolated: self.crossOriginIsolated === true, storageFree, isMobile, blockers, warnings };
 }

@@ -1,11 +1,19 @@
 import { MDX_INST_HQ4, type SeparationModel } from './model';
-import type { Backend, SeparatorEvent } from './protocol';
+import type { Backend, ModelManifest, SeparatorEvent } from './protocol';
 
 export interface PrepareResult {
   backend: Backend;
   chunkMs: number;
   fallbackReason: string | null;
   fromCache: boolean;
+  variant: 'fp16' | 'fp32';
+  longestStepMs: number;
+  stepMs: number[];
+}
+
+/** Where the split model lives on this site. */
+export function manifestUrl(model: SeparationModel = MDX_INST_HQ4): string {
+  return new URL(`${import.meta.env.BASE_URL}${model.manifestPath}`, window.location.href).href;
 }
 
 export class SeparatorCancelledError extends Error {
@@ -64,14 +72,29 @@ export class Separator {
   }
 
   /** Download (or load from cache) the model and run a real test inference. */
-  prepare(onEvent: (ev: SeparatorEvent) => void, preferGpu = true): Promise<PrepareResult> {
+  prepare(onEvent: (ev: SeparatorEvent) => void, opts: { preferGpu?: boolean; pieceGapMs?: number } = {}): Promise<PrepareResult> {
     this.ready = null;
     const worker = this.spawn();
-    const runtimeBase = '';
-    return this.request<PrepareResult>(worker, { type: 'prepare', model: this.model, runtimeBase, preferGpu }, [], (ev, resolve) => {
+    const message = {
+      type: 'prepare',
+      model: this.model,
+      manifestUrl: manifestUrl(this.model),
+      runtimeBase: '',
+      preferGpu: opts.preferGpu ?? true,
+      pieceGapMs: opts.pieceGapMs ?? 0,
+    };
+    return this.request<PrepareResult>(worker, message, [], (ev, resolve) => {
       onEvent(ev);
       if (ev.type === 'ready') {
-        this.ready = { backend: ev.backend, chunkMs: ev.chunkMs, fallbackReason: ev.fallbackReason, fromCache: ev.fromCache };
+        this.ready = {
+          backend: ev.backend,
+          chunkMs: ev.chunkMs,
+          fallbackReason: ev.fallbackReason,
+          fromCache: ev.fromCache,
+          variant: ev.variant,
+          longestStepMs: ev.longestStepMs,
+          stepMs: ev.stepMs,
+        };
         resolve(this.ready);
       }
     });
@@ -108,20 +131,27 @@ export class Separator {
   }
 }
 
-/** Is the model already stored in this browser? (No download.) */
-export async function isModelCached(model: SeparationModel = MDX_INST_HQ4): Promise<boolean> {
+/** Is the split model (fp16 or fp32 pieces) already stored in this browser? (No large download.) */
+export async function isModelCached(variant: 'fp16' | 'fp32', model: SeparationModel = MDX_INST_HQ4): Promise<boolean> {
   try {
-    const cache = await caches.open('karaoke-studio-models-v1');
-    return (await cache.match(model.url)) !== undefined;
+    const res = await fetch(manifestUrl(model), { credentials: 'omit' });
+    if (!res.ok) return false;
+    const manifest = (await res.json()) as ModelManifest;
+    const cache = await caches.open('karaoke-studio-models-v2');
+    const base = new URL('.', manifestUrl(model)).href;
+    for (const p of manifest.variants[variant].pieces) {
+      if (!(await cache.match(new URL(p.file, base).href))) return false;
+    }
+    return true;
   } catch {
     return false;
   }
 }
 
-export async function forgetModel(model: SeparationModel = MDX_INST_HQ4): Promise<void> {
+export async function forgetModel(): Promise<void> {
   try {
-    const cache = await caches.open('karaoke-studio-models-v1');
-    await cache.delete(model.url);
+    await caches.delete('karaoke-studio-models-v2');
+    await caches.delete('karaoke-studio-models-v1');
   } catch {
     // nothing stored
   }
