@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { AlertIcon, HelpIcon } from './icons';
 
 /*
@@ -231,7 +231,7 @@ export function Hint({ text }: { text: string }) {
       </button>
       <span
         role="tooltip"
-        className="glass-strong pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 hidden w-64 -translate-x-1/2 rounded-xl bg-ink-800 px-3 py-2.5 text-xs font-normal normal-case leading-relaxed tracking-normal text-ink-200 group-focus-within/hint:block group-hover/hint:block"
+        className="popover pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 hidden w-64 -translate-x-1/2 rounded-xl px-3 py-2.5 text-xs font-normal normal-case leading-relaxed tracking-normal text-ink-200 group-focus-within/hint:block group-hover/hint:block"
       >
         {text}
       </span>
@@ -287,5 +287,44 @@ export function SliderField({
         onKeyUp={(e) => onCommit?.(Number((e.target as HTMLInputElement).value))}
       />
     </label>
+  );
+}
+
+/**
+ * Long help text, shortened: shows at most `lines` lines with a "more" link
+ * (only when the text is actually cut off); "less" shrinks it again.
+ */
+export function MoreText({ children, lines = 2, className = '' }: { children: ReactNode; lines?: 1 | 2 | 3; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const clamp = { 1: 'line-clamp-1', 2: 'line-clamp-2', 3: 'line-clamp-3' }[lines];
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setOverflows(open || el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, children]);
+
+  return (
+    <div className={className}>
+      <div ref={ref} className={open ? '' : clamp}>
+        {children}
+      </div>
+      {overflows && (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="mt-1 text-xs font-medium text-ember-300 transition hover:text-ember-400"
+        >
+          {open ? 'Less' : 'More…'}
+        </button>
+      )}
+    </div>
   );
 }

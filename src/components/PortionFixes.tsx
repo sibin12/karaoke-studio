@@ -63,10 +63,7 @@ export function PortionFixes({ state, edit, selection, apply, onRemoveMoreVoice,
     >
       <div className="flex flex-col gap-4 p-4">
         {!selection ? (
-          <p className="text-sm text-ink-400">
-            Hear a problem somewhere — a bit of leftover singing, a part that’s too loud? Drag across that part of the waveform to
-            select it, and the fixes appear here.
-          </p>
+          <p className="text-sm text-ink-400">Select a part on the waveform to fix just that part.</p>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             <Group title="Leftover singing?">
@@ -120,7 +117,7 @@ export function PortionFixes({ state, edit, selection, apply, onRemoveMoreVoice,
             </Group>
 
             <Group title="Bring back some voice (guide vocal)">
-              <p className="-mt-1 text-xs text-ink-400">Handy for practice: a quiet hint of the singer in a tricky part.</p>
+              <p className="-mt-1 text-xs text-ink-400">A quiet hint of the singer, for practice.</p>
               <div className="flex items-center gap-3">
                 <input
                   type="range"

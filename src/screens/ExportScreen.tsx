@@ -197,7 +197,7 @@ export function ExportScreen({
       <PageHeading
         eyebrow="Download"
         title="Save your track"
-        description="Pick what to save and in which format. WAV is best for competitions; MP3 is much smaller."
+        description="WAV is best for competitions; MP3 is much smaller."
       />
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <Panel title="What to save">
@@ -394,9 +394,7 @@ export function ExportScreen({
             </div>
           )}
 
-          <p className="mt-auto text-xs leading-relaxed text-ink-500">
-            Files are created on this device. For competitions, WAV is the safest choice; if an MP3 is requested, use 320 kbps.
-          </p>
+          <p className="mt-auto text-xs leading-relaxed text-ink-500">Made on this device. If an MP3 is required, use 320 kbps.</p>
         </div>
       </Panel>
     </div>

@@ -56,13 +56,28 @@ export const SMOOTH_LEVELS: Rests[] = [
   { pieceGapMs: 250, pauseMs: 400 }, // 5: smoothest
 ];
 export const MAX_SMOOTH = SMOOTH_LEVELS.length - 1;
-export const PHONE_DEFAULT_SMOOTH = 3;
+/** Used on phones until the device test has measured the real step time. */
+export const PHONE_DEFAULT_SMOOTH = 1;
+
+/**
+ * The lowest smoothness a device needs, from the longest single AI step the
+ * device test measured: short steps barely block the screen, long ones need
+ * longer breaks for it to catch up. Computers never need breaks.
+ */
+export function recommendedSmoothness(isMobile: boolean, longestStepMs: number | null): number {
+  if (!isMobile) return 0;
+  if (longestStepMs === null) return PHONE_DEFAULT_SMOOTH;
+  if (longestStepMs <= 60) return 1;
+  if (longestStepMs <= 150) return 2;
+  return 3;
+}
 
 export function restsFor(level: number): Rests {
   return SMOOTH_LEVELS[Math.max(0, Math.min(MAX_SMOOTH, Math.round(level)))]!;
 }
 
-const SMOOTH_KEY = 'karaoke-studio:smooth-level';
+// v2: earlier versions defaulted phones to level 3; start fresh with the automatic choice.
+const SMOOTH_KEY = 'karaoke-studio:smooth-level-v2';
 function readSmooth(): number | null {
   try {
     const v = localStorage.getItem(SMOOTH_KEY);
@@ -97,17 +112,25 @@ export function useAiKaraoke() {
   const [env, setEnv] = useState<EnvironmentReport | null>(null);
   const sep = useRef<Separator | null>(null);
   const lastReady = useRef<Extract<AiStatus, { step: 'ready' }> | null>(null);
-  /** User's choice; null = not chosen yet (default: level 3 on phones, 0 on computers). */
+  /** User's choice; null = automatic (the lowest level this device needs). */
   const [smoothChoice, setSmoothChoice] = useState<number | null>(readSmooth);
-  const smoothLevel = smoothChoice ?? (env?.isMobile ? PHONE_DEFAULT_SMOOTH : 0);
+  const [longestStepMs, setLongestStepMs] = useState<number | null>(null);
+  const recommendedSmooth = recommendedSmoothness(env?.isMobile ?? false, longestStepMs);
+  const smoothLevel = smoothChoice ?? recommendedSmooth;
   const rests = restsFor(smoothLevel);
   const restsRef = useRef(rests);
   restsRef.current = rests;
+  const smoothChoiceRef = useRef(smoothChoice);
+  smoothChoiceRef.current = smoothChoice;
+  const envRef = useRef(env);
+  envRef.current = env;
 
-  const setSmoothLevel = useCallback((level: number) => {
+  /** Pass null to go back to the automatic choice. */
+  const setSmoothLevel = useCallback((level: number | null) => {
     setSmoothChoice(level);
     try {
-      localStorage.setItem(SMOOTH_KEY, String(level));
+      if (level === null) localStorage.removeItem(SMOOTH_KEY);
+      else localStorage.setItem(SMOOTH_KEY, String(level));
     } catch {
       // private mode: the choice lasts for this visit only
     }
@@ -157,7 +180,13 @@ export function useAiKaraoke() {
           setStatus({ step: 'testing', detail });
         }
       });
-      const estimateSec = estimateSeconds(durationSec, r.chunkMs, { steps: r.steps, ...restsRef.current });
+      setLongestStepMs(r.longestStepMs);
+      // If the user hasn't chosen a level, use the one this device needs.
+      const rests = smoothChoiceRef.current === null
+        ? restsFor(recommendedSmoothness(envRef.current?.isMobile ?? false, r.longestStepMs))
+        : restsRef.current;
+      restsRef.current = rests;
+      const estimateSec = estimateSeconds(durationSec, r.chunkMs, { steps: r.steps, ...rests });
       const ready = {
         step: 'ready' as const,
         performance: classify(estimateSec, durationSec),
@@ -241,7 +270,10 @@ export function useAiKaraoke() {
     void precheck();
   }, [precheck]);
 
-  return { status, env, prepare, run, cancel, reset, smoothLevel, setSmoothLevel, estimate };
+  return {
+    status, env, prepare, run, cancel, reset, estimate,
+    smoothLevel, setSmoothLevel, recommendedSmooth, smoothIsAuto: smoothChoice === null,
+  };
 }
 
 export type AiKaraoke = ReturnType<typeof useAiKaraoke>;

@@ -267,7 +267,7 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
       <PageHeading
         eyebrow="Prepare for competition"
         title="Get your track performance-ready"
-        description="Nothing changes your file. Every change can be heard first and undone. Your original stays untouched."
+        description="Every change can be heard first and undone. Your original stays untouched."
         aside={
           <div className="glass flex items-center gap-1 rounded-full p-1">
             <IconBtn label="Undo (Ctrl+Z)" onClick={() => dispatch({ type: 'prep-undo' })} disabled={prep.past.length === 0}><UndoIcon /></IconBtn>
@@ -340,7 +340,7 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
             label="Song timeline. Click to jump, drag across to select, drag the teal start and end markers to cut the beginning or end."
           />
           <p className="mt-2 text-xs text-ink-400">
-            Drag the <span className="text-tide-300">teal markers</span> to cut the beginning or end. Drag across the waveform to select a part.
+            Drag the <span className="text-tide-300">teal markers</span> to cut the ends · drag across to select a part.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] p-3">
@@ -361,9 +361,7 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
         </div>
         {edit.segments.length > 1 && (
           <div className="flex flex-col gap-2 border-t border-white/[0.07] p-3">
-            <p className="text-xs text-ink-400">
-              Your song is in {edit.segments.length} parts. Tap a part (here or its coloured strip on the waveform) to select it — then play, remove or fix just that part.
-            </p>
+            <p className="text-xs text-ink-400">Tap a part to select it — then play, remove or fix just that part.</p>
             <div className="flex flex-wrap gap-2">
             {edit.segments.map((s, i) => (
               <span
@@ -580,7 +578,7 @@ function ChecksPanel({
             ))}
           </ul>
         )}
-        <p className="text-xs text-ink-500">Suggestions are never applied automatically. Use “After” to hear a fix, and Undo to take it back.</p>
+        <p className="text-xs text-ink-500">Nothing is applied until you tap a fix. Undo any time.</p>
       </div>
     </Panel>
   );

@@ -72,6 +72,13 @@
   box-shadow: var(--shadow-lift);
 }
 
+/* Floating, opaque layer (tooltips, the install card) — readable over anything. */
+@utility popover {
+  background: linear-gradient(180deg, #1b1e2a, #13151e);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.07) inset, 0 24px 60px -16px rgb(0 0 0 / 0.9);
+}
+
 /* Recessed area inside a card (inputs, wells, waveform). */
 @utility well {
   background: rgb(0 0 0 / 0.22);

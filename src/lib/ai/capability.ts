@@ -107,7 +107,7 @@ export async function inspectEnvironment(modelBytes: number): Promise<Environmen
   if (webgpu !== 'available') {
     warnings.push(
       isMobile
-        ? 'This phone’s browser can’t use the graphics chip for AI, so it runs on the processor — a full song can take an hour or more. Basic Karaoke or a computer is recommended.'
+        ? 'This phone’s browser can’t use the graphics chip for AI, so it runs on the processor — a full song can take an hour or more. A computer is recommended.'
         : 'No GPU acceleration (WebGPU) — the AI will run on the processor, which is much slower.',
     );
   }

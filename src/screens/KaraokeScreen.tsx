@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import { CheckIcon, DownloadIcon, MicOffIcon, ScissorsIcon, SparkIcon, WaveIcon } from '../components/icons';
 import { PlayButton, TimeReadout } from '../components/Transport';
-import { Badge, Button, Hint, Notice, PageHeading, Panel, ProgressBar, Segmented, SliderField, sliderFill } from '../components/ui';
+import { Badge, Button, Hint, MoreText, Notice, PageHeading, Panel, ProgressBar, Segmented, SliderField, sliderFill } from '../components/ui';
 import { ACCENT_WAVE, Waveform } from '../components/Waveform';
 import { AI_NEEDS, modelVariantFor, type EnvironmentReport } from '../lib/ai/capability';
 import { MDX_INST_HQ4 } from '../lib/ai/model';
@@ -62,12 +62,13 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
   const isMono = stereoWidth !== null && stereoWidth < MONO_WIDTH;
   const hasAi = state.results.ai !== null;
   const aiUnavailable = ai.status.step === 'unavailable';
+  const showBasic = aiUnavailable || ai.status.step === 'failed' || state.results.basic !== null;
   const [basicNote, setBasicNote] = useState<string | null>(null);
 
   // AI is the default: start it automatically once per song when the model is
   // already on this device. (The first-ever download waits for a click, so
-  // nobody spends 59 MB of mobile data by surprise.) If AI can't run here,
-  // fall back to Basic automatically so there is always a karaoke track.
+  // nobody spends mobile data by surprise.) Basic is never started on its own:
+  // it is a lower-quality fallback the user has to choose.
   const autoStarted = useRef<AudioBuffer | null>(null);
   useEffect(() => {
     if (!original || state.stems || autoStarted.current === original) return;
@@ -75,11 +76,8 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
     if (ai.status.step === 'possible' && ai.status.cached && !ai.env?.isMobile) {
       autoStarted.current = original;
       void runAi();
-    } else if (ai.status.step === 'unavailable') {
-      autoStarted.current = original;
-      void runBasic();
     }
-    // runAi/runBasic are recreated each render; the guard above makes this run once per song.
+    // runAi is recreated each render; the guard above makes this run once per song.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [original, state.stems, ai.status]);
   const aiBusy = ['downloading', 'testing', 'processing'].includes(ai.status.step);
@@ -188,7 +186,7 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
           title="AI Karaoke"
           badge="Recommended"
           active={stems?.method === 'ai'}
-          description="Uses AI to separate the singer’s voice from the background instruments. Usually gives much better results than basic vocal reduction."
+          description="Separates the singer’s voice from the music. Best quality."
         >
           <AiPanel
             env={ai.env}
@@ -202,24 +200,27 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
             onUseBasic={() => void runBasic()}
             smoothLevel={ai.smoothLevel}
             onSmoothLevel={ai.setSmoothLevel}
+            recommendedSmooth={ai.recommendedSmooth}
+            smoothIsAuto={ai.smoothIsAuto}
             estimate={ai.estimate}
           />
         </MethodCard>
 
+        {/* Basic Karaoke is a lower-quality fallback: only offered when AI can't run here. */}
+        {showBasic && (
         <details
           className="group/basic rounded-2xl border border-white/[0.07] bg-white/[0.03] open:border-transparent open:bg-transparent"
           open={aiUnavailable || ai.status.step === 'failed' || state.stems?.method === 'basic' || undefined}
         >
           <summary className="cursor-pointer list-none px-4 py-3 text-sm text-ink-300 group-open/basic:hidden">
-            <span className="font-medium text-ink-200">No-AI option: Basic Karaoke</span> — instant, but usually leaves more of the voice.
-            {hasAi && ' Your AI version stays in use unless you switch.'}
+            <span className="font-medium text-ink-200">Basic Karaoke (no AI)</span> — lower quality; usually leaves some singing.
           </summary>
         <MethodCard
           icon={<MicOffIcon width={22} height={22} />}
           title="Basic Karaoke"
           badge="No AI"
           active={stems?.method === 'basic'}
-          description="Uses traditional audio processing to reduce vocals. Works instantly, but results depend on how the song was recorded and some instruments may be affected too."
+          description="Lower-quality fallback for when AI can’t run. Often leaves some singing and can affect instruments."
         >
           <div className="flex flex-col gap-4">
             {isMono && (
@@ -288,12 +289,14 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
           </div>
         </MethodCard>
         </details>
+        )}
       </div>
 
-      <p className="text-xs leading-relaxed text-ink-500">
-        AI model: {MDX_INST_HQ4.name} ({formatBytes(downloadSize(ai.env))}, downloaded once from this site and stored in your browser).
-        {' '}{MDX_INST_HQ4.credit} Licence: {MDX_INST_HQ4.license}. Your audio is processed on this device and never uploaded.
-      </p>
+      <MoreText lines={1} className="text-xs leading-relaxed text-ink-500">
+        Your audio is processed on this device and never uploaded. AI model: {MDX_INST_HQ4.name} (
+        {formatBytes(downloadSize(ai.env))}, downloaded once from this site and stored in your browser). {MDX_INST_HQ4.credit}{' '}
+        Licence: {MDX_INST_HQ4.license}.
+      </MoreText>
     </div>
   );
 }
@@ -368,9 +371,12 @@ function MethodCard({ icon, title, badge, description, active, children }: { ico
 
 function AiPanel({
   env, status, duration, hasResult, onStart, onConfirm, onCancel, onRetry, onUseBasic, smoothLevel, onSmoothLevel, estimate,
+  recommendedSmooth, smoothIsAuto,
 }: {
   smoothLevel: number;
-  onSmoothLevel: (level: number) => void;
+  onSmoothLevel: (level: number | null) => void;
+  recommendedSmooth: number;
+  smoothIsAuto: boolean;
   estimate: AiKaraoke['estimate'];
   env: EnvironmentReport | null;
   status: AiStatus;
@@ -417,23 +423,19 @@ function AiPanel({
         <div className="space-y-3">
           {label}
           <Notice tone="warn">
-            <p>AI processing is not available in this browser. You can still use Basic Karaoke.</p>
+            <p>AI isn’t available in this browser. Try Chrome on a computer for the best result.</p>
             <ul className="mt-1 list-disc pl-5 text-xs">{status.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
           </Notice>
-          <Button onClick={onUseBasic}>Use Basic Karaoke</Button>
+          <Button variant="ghost" onClick={onUseBasic}>Use Basic instead (lower quality)</Button>
         </div>
       );
     case 'possible':
       return (
         <div className="space-y-3">
           {label}
-          <p className="text-sm text-ink-200">
-            Your browser supports AI karaoke generation. AI processing is available.
-            {status.cached ? ' The AI model is already saved on this device.' : ` The first time, the AI model (${formatBytes(downloadSize(env))}) is downloaded and saved for next time.`}
-            {' '}A quick test runs first to make sure it works on this device.
-          </p>
+          <p className="text-sm text-ink-200">AI karaoke works in this browser. A quick test runs first.</p>
           <AiNeeds env={env} cached={status.cached} />
-          <SmoothnessControl level={smoothLevel} onLevel={onSmoothLevel} estimate={estimate} duration={duration} isMobile={env?.isMobile ?? false} />
+          <SmoothnessControl level={smoothLevel} onLevel={onSmoothLevel} estimate={estimate} duration={duration} isMobile={env?.isMobile ?? false} recommended={recommendedSmooth} auto={smoothIsAuto} />
           {status.warnings.length > 0 && (
             <ul className="list-disc space-y-0.5 pl-5 text-xs text-signal-amber">{status.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           )}
@@ -480,13 +482,13 @@ function AiPanel({
               Model ready on your {where}. This song should take about {minutes(est.seconds)}.
             </p>
           )}
-          <SmoothnessControl level={smoothLevel} onLevel={onSmoothLevel} estimate={estimate} duration={duration} isMobile={env?.isMobile ?? false} />
+          <SmoothnessControl level={smoothLevel} onLevel={onSmoothLevel} estimate={estimate} duration={duration} isMobile={env?.isMobile ?? false} recommended={recommendedSmooth} auto={smoothIsAuto} />
           {env?.isMobile && <PhoneNotice />}
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" className={nudge('start-ai')} onClick={onConfirm}>
               {status.performance === 'reduced' ? 'Start anyway' : env?.isMobile ? 'Start on this phone' : 'Start AI Karaoke'}
             </Button>
-            {(status.performance === 'reduced' || env?.isMobile) && <Button onClick={onUseBasic}>Use Basic Karaoke instead</Button>}
+
           </div>
         </div>
       );
@@ -536,8 +538,8 @@ function AiPanel({
           {label}
           <Notice tone="error">{status.message}</Notice>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={onRetry}>Try again</Button>
-            <Button variant="primary" onClick={onUseBasic}>Use Basic Karaoke</Button>
+            <Button variant="primary" onClick={onRetry}>Try again</Button>
+            <Button variant="ghost" onClick={onUseBasic}>Use Basic instead (lower quality)</Button>
           </div>
         </div>
       );
@@ -551,28 +553,28 @@ const SMOOTH_NAMES = ['Off (fastest)', 'Light', 'Gentle', 'Smooth', 'Smoother', 
  * phone responsive but makes the job take longer.
  */
 function SmoothnessControl({
-  level, onLevel, estimate, duration, isMobile,
+  level, onLevel, estimate, duration, isMobile, recommended, auto,
 }: {
   level: number;
-  onLevel: (level: number) => void;
+  onLevel: (level: number | null) => void;
   estimate: AiKaraoke['estimate'];
   duration: number;
   isMobile: boolean;
+  recommended: number;
+  auto: boolean;
 }) {
   const rests = restsFor(level);
   const here = estimate(duration, rests);
-  const fastest = estimate(duration, restsFor(0));
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-medium text-ink-100">
+    <div className="well flex flex-col gap-3 rounded-2xl p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-2 font-medium text-ink-100">
           Smoothness <span className="font-normal text-ink-300">· {SMOOTH_NAMES[level]}</span>
-          {isMobile && level === PHONE_DEFAULT_SMOOTH && (
-            <span className="ml-2 rounded-full bg-tide-500/15 px-2 py-px text-[11px] text-tide-300">Recommended on phones</span>
-          )}
+          {auto && <Badge tone="success">Auto</Badge>}
         </span>
         <span className="font-mono text-xs tabular text-ink-300">
-          {rests.pieceGapMs === 0 ? 'no breaks' : `${rests.pieceGapMs} ms break after each AI step`}
+          {rests.pieceGapMs === 0 ? 'no breaks' : `${rests.pieceGapMs} ms breaks`}
+          {here ? ` · ~${minutes(here.seconds)}` : ''}
         </span>
       </div>
       <input
@@ -589,61 +591,46 @@ function SmoothnessControl({
       />
       <div className="flex justify-between text-[11px] text-ink-400" aria-hidden="true">
         <span>Faster · may lag</span>
-        <span>Smoother · takes longer</span>
+        <span>Smoother · slower</span>
       </div>
-      <p className="text-ink-300">
-        The AI takes short breaks so your {isMobile ? 'phone' : 'device'} can keep drawing the screen.
-        {level === 0
-          ? ` No breaks: the fastest, but ${isMobile ? 'your phone may lag or freeze for moments' : 'the screen may stutter on slower devices'} while it works.`
-          : ' Higher levels reduce lag but make the AI take longer.'}
-        {here && fastest && (
-          <span className="text-ink-400">
-            {' '}This song: about {minutes(here.seconds)} at this level{level > 0 ? ` (fastest: ${minutes(fastest.seconds)})` : ''}.
-          </span>
-        )}
-      </p>
+      <MoreText lines={1} className="text-xs leading-relaxed text-ink-400">
+        {auto
+          ? `Set automatically to what this ${isMobile ? 'phone' : 'device'} needs. `
+          : ''}
+        Short breaks let the screen keep up while the AI works: higher = less lag, but slower.
+        {level === 0 && isMobile ? ' With no breaks your phone may freeze for moments.' : ''}
+      </MoreText>
+      {!auto && level !== recommended && (
+        <button type="button" onClick={() => onLevel(null)} className="self-start text-xs font-medium text-ember-300 hover:text-ember-400">
+          Use automatic ({SMOOTH_NAMES[recommended]})
+        </button>
+      )}
     </div>
   );
 }
 
-/** What AI karaoke needs, in plain words, shown before the user starts it. */
+/** What AI karaoke needs, as one compact line (details on request). */
 function AiNeeds({ env, cached }: { env: EnvironmentReport | null; cached: boolean }) {
+  const gpu = env?.webgpu === 'available';
   return (
-    <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-sm">
-      <p className="font-medium text-ink-100">What AI karaoke needs</p>
-      <ul className="mt-2 grid gap-1 text-ink-300 sm:grid-cols-2">
-        <li>
-          <span className="text-ink-400">Free memory (RAM):</span> about {AI_NEEDS.ramGb} GB while it runs
-          {env?.deviceMemoryGb ? ` · this device reports ${env.deviceMemoryGb >= 8 ? '8 GB or more' : `${env.deviceMemoryGb} GB`}` : ''}
-        </li>
-        <li>
-          <span className="text-ink-400">Storage:</span> {cached ? 'already saved' : `about ${formatBytes(downloadSize(env))}, once`}
-        </li>
-        <li>
-          <span className="text-ink-400">Graphics chip (WebGPU):</span>{' '}
-          {env?.webgpu === 'available' ? 'available — fast' : 'not available — slow, runs on the processor'}
-        </li>
-        <li>
-          <span className="text-ink-400">Time:</span> measured by a quick test before it starts
-        </li>
-      </ul>
-      {env?.isMobile && (
-        <div className="mt-3">
-          <PhoneNotice />
-        </div>
-      )}
+    <div className="flex flex-wrap gap-2 text-xs">
+      <Badge tone="neutral">~{AI_NEEDS.ramGb} GB free memory</Badge>
+      <Badge tone="neutral">{cached ? 'Model saved' : `${formatBytes(downloadSize(env))} one-time download`}</Badge>
+      <Badge tone={gpu ? 'success' : 'warn'}>{gpu ? 'Graphics chip: fast' : 'No graphics chip: slow'}</Badge>
+      {env?.isMobile && <PhoneNotice />}
     </div>
   );
 }
 
 function PhoneNotice() {
   return (
-    <Notice tone="warn">
-      <strong className="font-semibold">On a phone, AI karaoke works the phone very hard.</strong> It may feel slow, get warm, or
-      freeze for a few seconds at a time while it runs — that’s normal, and it recovers when processing finishes. Close other
-      apps, keep this tab open with the screen on, and plug in for long songs. For the smoothest experience, use a computer.
-      Basic Karaoke runs instantly on phones.
-    </Notice>
+    <div className="w-full rounded-xl bg-signal-amber/[0.08] px-3 py-2 text-signal-amber ring-1 ring-signal-amber/25">
+      <MoreText lines={1}>
+        <strong className="font-semibold">Your phone may feel slow or warm while the AI works</strong> — that’s normal and it
+        recovers when it finishes. Close other apps, keep this tab open with the screen on, and plug in for long songs. A computer
+        gives the smoothest result.
+      </MoreText>
+    </div>
   );
 }
 
@@ -821,10 +808,10 @@ function DownloadStep({
       </p>
       <div>
         <p className="font-medium text-ink-100">Want to change anything?</p>
-        <p className="mt-1 text-sm text-ink-300">
-          You can cut the start or end, split the song into parts, remove a section, fix leftover singing in one part, add
-          fades or change the volume — then download again.
-        </p>
+        <MoreText lines={1} className="mt-1 text-sm text-ink-300">
+          Cut the start or end, split it into parts, remove a section, fix leftover singing, add fades or change the volume —
+          then download again.
+        </MoreText>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" className={nudge('edit')} onClick={() => go('prepare')}>

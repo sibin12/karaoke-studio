@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { InstallButton, InstallPrompt } from './components/InstallPrompt';
 import { NudgeProvider, type NudgeTarget } from './components/NextStep';
 import type { AudioFormat } from './lib/ffmpeg/commands';
 import { CloseIcon } from './components/icons';
@@ -107,8 +108,10 @@ export default function App() {
             </ol>
           </nav>
 
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <InstallButton />
           {state.source && (
-            <div className="ml-auto flex min-w-0 items-center gap-2">
+            <>
               <span
                 className="hidden max-w-56 truncate rounded-full bg-white/[0.05] px-3 py-1 text-xs text-ink-300 ring-1 ring-white/[0.06] md:block"
                 title={state.source.file.name}
@@ -124,11 +127,13 @@ export default function App() {
               >
                 <CloseIcon />
               </button>
-            </div>
+            </>
           )}
+          </div>
         </div>
       </header>
 
+      <InstallPrompt />
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {state.screen === 'home' || !state.source ? (
           <HomeScreen

@@ -16,9 +16,9 @@ Everything runs on the user's device: Web Audio, Web Workers, FFmpeg.wasm and ON
      - It starts automatically after upload when the model is already saved on the device.
      - The first time, it waits for one click that shows the 59 MB download size.
      - If AI can't run on the device, Basic runs automatically instead.
-   - **Basic Karaoke (no AI):** traditional centre-channel cancellation, in a folded "No-AI option" section. See [Basic karaoke](#basic-karaoke-no-ai).
+   - **Basic Karaoke (no AI):** traditional centre-channel cancellation. It is a lower-quality fallback, so it is not recommended or shown unless AI can't run on the device or has failed, and it never starts on its own. See [Basic karaoke](#basic-karaoke-no-ai).
    - **Both versions are kept.** Making a Basic version after AI doesn't replace AI in use. Everywhere the karaoke appears, the method is named, and Download warns when the Basic version is selected.
-   - **Smoothness level 0–5** (remembered per device; default 3 on phones, 0 on computers): the AI rests after each of its 21 steps so the screen keeps redrawing. The rest is 0, 32, 64, 100, 150 or 250 ms per step, plus 0–400 ms between chunks. The control shows the rest in ms, a warning that higher levels reduce lag but take longer, and a live time estimate. For a 40 s excerpt: 14 s at level 0, 33 s at level 3 (measured 35 s), and 60 s at level 5.
+   - **Smoothness level 0–5.** By default it is *Auto*: the lowest level the device needs, chosen from the longest AI step the device test measured. Computers get 0. On phones, a longest step up to 60 ms gives level 1, up to 150 ms gives level 2, and anything longer gives level 3. Users can pick a level, which is remembered, or go back to Auto. the AI rests after each of its 21 steps so the screen keeps redrawing. The rest is 0, 32, 64, 100, 150 or 250 ms per step, plus 0–400 ms between chunks. The control shows the rest in ms, a warning that higher levels reduce lag but take longer, and a live time estimate. For a 40 s excerpt: 14 s at level 0, 33 s at level 3 (measured 35 s), and 60 s at level 5.
 3. **Listen and compare.** *Original*, *Karaoke* and *Vocals only* play in sync. Switching between them is instant and keeps the playback position.
    - **Guided steps.** A tracker shows *Upload → Make karaoke → Download*. The main button is **Download my karaoke**: a one-click 16-bit WAV that includes any edits made to the karaoke. After downloading, the app asks *Want to change anything?* with *[Edit my karaoke]*, *[No thanks, I'm finished]* and *[Download again]*. A boxed *Smaller file? Other formats* option (MP3, FLAC, M4A, with sizes) opens Download with MP3 preselected. After about 12 s without activity, the next-step button gets a coloured light running around its border; there is no popup.
 4. **Prepare for competition.** This is a non-destructive editor with undo and redo:
@@ -166,6 +166,15 @@ Lead vocals are usually mixed in the centre of a stereo recording. Basic Karaoke
 - Mono files are detected and the user is warned, because there is no stereo difference to work with.
 
 This **cannot** remove vocals perfectly. Reverb, stereo backing vocals, and any centred instruments in the voice band (often snare, sometimes guitar) are reduced too, and half of every hard-panned instrument leaks into the other side. The UI says this plainly.
+
+## Install as an app
+
+The site is an installable web app (PWA): `public/manifest.webmanifest`, icons in `public/icons/` (rendered from `scripts/icons/*.svg`), and the service worker `public/sw.js`.
+
+- **Service worker.** It is registered in production only. It keeps the app working offline (network-first for pages, cache-first for hashed assets, the FFmpeg engine and icons) and never caches user media or the AI model; the AI worker keeps its own verified cache.
+- **Install card.** On Android and desktop Chromium, a small top-right card offers **Install**, using the browser's install prompt captured in `src/lib/install.ts`. Closing it hides it for that visit only, so it comes back on the next load.
+- **Install button.** An **Install app** button stays in the top bar whenever installing is possible.
+- **iPhone and iPad.** Both the card and the button explain *Share → Add to Home Screen*.
 
 ## Design
 
