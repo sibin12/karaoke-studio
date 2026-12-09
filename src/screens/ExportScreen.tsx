@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CheckIcon, DownloadIcon } from '../components/icons';
 import { useNudge } from '../components/NextStep';
-import { Button, Field, Hint, Notice, Panel, ProgressBar, Segmented, inputClass } from '../components/ui';
+import { Button, Field, Hint, Notice, PageHeading, Panel, ProgressBar, Segmented, inputClass } from '../components/ui';
 import { isUnchanged, editedDuration } from '../lib/dsp/edit';
 import {
   transcodeAudioArgs, videoExportArgs, type AudioFormat, type VideoAudioSource, type VideoContainer, type VideoMode,
@@ -193,8 +193,14 @@ export function ExportScreen({
   ];
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-4 p-3 sm:p-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-      <Panel title="Download">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
+      <PageHeading
+        eyebrow="Download"
+        title="Save your track"
+        description="Pick what to save and in which format. WAV is best for competitions; MP3 is much smaller."
+      />
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <Panel title="What to save">
         <fieldset disabled={running} className="flex flex-col gap-5 p-4">
           {isVideo && (
             <Segmented<Kind>
@@ -309,7 +315,7 @@ export function ExportScreen({
         </fieldset>
       </Panel>
 
-      <Panel title="Save">
+      <Panel title="Create your file">
         <div className="flex flex-1 flex-col gap-4 p-4">
           <dl className="grid grid-cols-2 gap-3 text-sm">
             <Stat label="File" value={ext.toUpperCase()} />
@@ -334,7 +340,7 @@ export function ExportScreen({
           )}
 
           {running ? (
-            <div className="space-y-2 rounded-md border border-ink-700 bg-ink-900 p-3">
+            <div className="space-y-2 rounded-lg border border-white/[0.08] bg-black/20 p-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-ink-200">{job.label}</span>
                 <span className="font-mono tabular text-ink-300">{job.progress === null ? '' : `${Math.round(job.progress * 100)}%`}</span>
@@ -351,7 +357,7 @@ export function ExportScreen({
               type="button"
               onClick={run}
               disabled={blocked}
-              className={`flex items-center justify-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-lg font-semibold text-ink-950 transition-colors hover:bg-ember-400 disabled:bg-ink-700 disabled:text-ink-400 ${job.status === 'idle' ? nudge('export') : ''}`}
+              className={`flex items-center justify-center gap-3 rounded-2xl bg-accent px-5 py-4 text-lg font-semibold text-white shadow-[var(--shadow-glow)] transition duration-200 hover:brightness-110 disabled:bg-white/[0.08] disabled:text-ink-400 ${job.status === 'idle' ? nudge('export') : ''}`}
             >
               <DownloadIcon width={22} height={22} /> Create {filename}
             </button>
@@ -370,7 +376,7 @@ export function ExportScreen({
           )}
 
           {job.status === 'done' && (
-            <div className="flex flex-col gap-3 rounded-md border border-tide-400/30 bg-tide-500/5 p-3">
+            <div className="flex flex-col gap-3 rounded-lg border border-tide-400/30 bg-tide-500/5 p-3">
               <p className="flex items-center gap-2 text-sm text-tide-300">
                 <CheckIcon /> Ready — {job.result.filename} · {formatBytes(job.result.blob.size)}. Listen before you save:
               </p>
@@ -394,6 +400,7 @@ export function ExportScreen({
         </div>
       </Panel>
     </div>
+    </div>
   );
 }
 
@@ -414,8 +421,8 @@ function OptionCard({ selected, disabled, onClick, title, text, tag }: { selecte
       aria-checked={selected}
       disabled={disabled}
       onClick={onClick}
-      className={`flex flex-col gap-1 rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-        selected ? 'border-ember-400 bg-ember-500/10' : 'border-ink-600 bg-ink-900 hover:border-ink-500'
+      className={`flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+        selected ? 'border-orchid-400/60 bg-orchid-400/[0.08] shadow-[0_0_0_1px_rgb(255_92_154/0.25)]' : 'border-white/[0.08] bg-white/[0.025] hover:border-white/[0.16] hover:bg-white/[0.04]'
       }`}
     >
       <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-100">
@@ -429,7 +436,7 @@ function OptionCard({ selected, disabled, onClick, title, text, tag }: { selecte
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md bg-ink-900 px-3 py-2">
+    <div className="rounded-lg bg-black/20 px-3 py-2">
       <dt className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-ink-400">
         {label}
         {label === 'About' && <Hint text="Estimated file size and length." />}

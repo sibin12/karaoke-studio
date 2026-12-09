@@ -1,34 +1,117 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
 
+/*
+ * Design system — "Midnight aurora".
+ * Deep, slightly cool surfaces over soft ambient light; one coral → pink →
+ * violet gradient for primary actions; teal for success, amber for warnings.
+ * Glass is faked with layered translucency (no backdrop blur on large areas):
+ * the GPU that draws the page also runs the AI, so blur would cost smoothness.
+ */
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  --color-ink-950: #08090b;
-  --color-ink-900: #0d0f12;
-  --color-ink-850: #121418;
-  --color-ink-800: #171a1f;
-  --color-ink-750: #1d2127;
-  --color-ink-700: #262b33;
-  --color-ink-600: #343a44;
-  --color-ink-500: #4b525e;
-  --color-ink-400: #6f7783;
-  --color-ink-300: #9aa1ab;
-  --color-ink-200: #c6cbd2;
-  --color-ink-100: #e8eaee;
+  /* Neutrals (cool, faintly violet). */
+  --color-ink-950: #06070b;
+  --color-ink-900: #0b0c12;
+  --color-ink-850: #10121a;
+  --color-ink-800: #151823;
+  --color-ink-750: #1b1f2c;
+  --color-ink-700: #252a38;
+  --color-ink-600: #343a4b;
+  --color-ink-500: #4c5366;
+  --color-ink-400: #737a8e;
+  --color-ink-300: #a0a6b6;
+  --color-ink-200: #cdd1db;
+  --color-ink-100: #eef0f5;
 
-  --color-ember-300: #ffb29c;
-  --color-ember-400: #ff8a6a;
-  --color-ember-500: #ff6b4a;
-  --color-ember-600: #e9502f;
+  /* Accent: warm coral, used solid for small details. */
+  --color-ember-300: #ffb3a0;
+  --color-ember-400: #ff8a6e;
+  --color-ember-500: #ff6f55;
+  --color-ember-600: #eb5338;
 
-  --color-tide-300: #8ce8dc;
-  --color-tide-400: #4fd1c5;
-  --color-tide-500: #2bb3a7;
+  --color-orchid-400: #ff5c9a;
+  --color-violet-400: #9d7bff;
+  --color-violet-500: #8559ff;
 
-  --color-signal-amber: #f5b942;
-  --color-signal-red: #ff5d6c;
+  /* Success / "done". */
+  --color-tide-300: #93ecdf;
+  --color-tide-400: #4fd8c8;
+  --color-tide-500: #27b5a6;
+
+  --color-signal-amber: #f6be4f;
+  --color-signal-red: #ff5d73;
+
+  --radius-card: 1.25rem;
+  --radius-control: 0.75rem;
+
+  --shadow-soft: 0 1px 0 0 rgb(255 255 255 / 0.05) inset, 0 20px 50px -28px rgb(0 0 0 / 0.75);
+  --shadow-lift: 0 1px 0 0 rgb(255 255 255 / 0.07) inset, 0 28px 70px -30px rgb(0 0 0 / 0.85),
+    0 0 0 1px rgb(255 255 255 / 0.02);
+  --shadow-glow: 0 10px 40px -12px rgb(255 92 154 / 0.55);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* ---------- Reusable surfaces & accents ---------- */
+
+/* Elevated translucent card. */
+@utility glass {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.055), rgb(255 255 255 / 0.022));
+  border: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow: var(--shadow-soft);
+}
+
+/* A more prominent card (hero areas, the main action area). */
+@utility glass-strong {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.035));
+  border: 1px solid rgb(255 255 255 / 0.11);
+  box-shadow: var(--shadow-lift);
+}
+
+/* Recessed area inside a card (inputs, wells, waveform). */
+@utility well {
+  background: rgb(0 0 0 / 0.22);
+  border: 1px solid rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+@utility bg-accent {
+  background-image: linear-gradient(120deg, #ff7a59 0%, #ff4f8b 52%, #8b5cf6 100%);
+}
+
+@utility text-accent {
+  background-image: linear-gradient(110deg, #ffb199 0%, #ff6fa5 45%, #a98bff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* A 1px gradient border on any rounded element. */
+@utility ring-accent {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(120deg, rgb(255 122 89 / 0.9), rgb(255 79 139 / 0.8), rgb(139 92 246 / 0.9));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Base ---------- */
 
 html,
 body,
@@ -37,44 +120,94 @@ body,
 }
 
 body {
-  background: var(--color-ink-950);
+  background-color: var(--color-ink-950);
+  /* Soft ambient light pools; static, so they cost nothing per frame. */
+  background-image:
+    radial-gradient(60rem 40rem at -10% -10%, rgb(133 89 255 / 0.16), transparent 60%),
+    radial-gradient(50rem 36rem at 110% -5%, rgb(255 111 85 / 0.13), transparent 60%),
+    radial-gradient(60rem 40rem at 50% 120%, rgb(39 181 166 / 0.09), transparent 60%);
   color: var(--color-ink-100);
   font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
-/* Numbers that change (timecodes, meters) must not jitter. */
-.tabular {
-  font-variant-numeric: tabular-nums;
+::selection {
+  background: rgb(255 92 154 / 0.35);
 }
+
+/* Slim, quiet scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
+
+/* ---------- Range sliders ---------- */
 
 input[type='range'].slider {
   appearance: none;
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--color-ink-700);
+  background: rgb(255 255 255 / 0.09);
   outline: none;
+  cursor: pointer;
 }
 input[type='range'].slider::-webkit-slider-thumb {
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
-  background: var(--color-ink-100);
-  cursor: pointer;
+  background: #fff;
+  border: 3px solid #ff5c9a;
+  box-shadow: 0 2px 10px rgb(255 92 154 / 0.45);
+  transition: transform 0.15s var(--ease-out-soft);
+}
+input[type='range'].slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
 }
 input[type='range'].slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border: 0;
+  width: 14px;
+  height: 14px;
   border-radius: 999px;
-  background: var(--color-ink-100);
-  cursor: pointer;
+  background: #fff;
+  border: 3px solid #ff5c9a;
+  box-shadow: 0 2px 10px rgb(255 92 154 / 0.45);
+}
+input[type='range'].slider:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-ember-400);
-  outline-offset: 2px;
+  outline: 2px solid var(--color-violet-400);
+  outline-offset: 3px;
+}
+
+/* Indeterminate progress shimmer. */
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* Gentle entrance for cards. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise-in {
+  animation: rise-in 0.45s var(--ease-out-soft) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -82,11 +215,13 @@ input[type='range'].slider::-moz-range-thumb {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
 
-/* "Next step" highlight: a coloured light running around a button's border. */
+/* ---------- "Next step" highlight: a light running around a button's border ---------- */
+
 @property --nudge-angle {
   syntax: '<angle>';
   initial-value: 0deg;
@@ -106,8 +241,8 @@ input[type='range'].slider::-moz-range-thumb {
     from var(--nudge-angle),
     transparent 0deg 200deg,
     var(--color-ember-400) 260deg,
-    var(--color-signal-amber) 300deg,
-    var(--color-tide-400) 340deg,
+    var(--color-orchid-400) 300deg,
+    var(--color-violet-400) 340deg,
     transparent 360deg
   );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);

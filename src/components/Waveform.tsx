@@ -37,17 +37,20 @@ type Drag =
   | { kind: 'out' };
 
 const COLORS = {
-  bg: '#0d0f12',
-  grid: '#1d2127',
-  ruler: '#6f7783',
-  waveIn: '#c6cbd2',
-  waveOut: '#343a44',
-  outside: 'rgba(8,9,11,0.55)',
-  clip: '#4fd1c5',
-  selection: 'rgba(255,107,74,0.22)',
-  selectionEdge: '#ff8a6a',
-  playhead: '#f5b942',
+  bg: 'rgba(0,0,0,0.28)',
+  grid: 'rgba(255,255,255,0.05)',
+  ruler: 'rgba(255,255,255,0.42)',
+  waveIn: '#cdd1db',
+  waveOut: 'rgba(255,255,255,0.12)',
+  outside: 'rgba(6,7,11,0.6)',
+  clip: '#4fd8c8',
+  selection: 'rgba(255,92,154,0.16)',
+  selectionEdge: '#ff6fa5',
+  playhead: '#ffffff',
 };
+
+/** Pass `color="accent"` to paint the waveform with the brand gradient. */
+export const ACCENT_WAVE = 'accent';
 
 const RULER = 18;
 /** Height of the coloured "Part N" strip at the top of the waveform. */
@@ -101,6 +104,7 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
     const g = canvas.getContext('2d');
     if (!g) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, width, height);
     g.fillStyle = COLORS.bg;
     g.fillRect(0, 0, width, height);
     if (duration <= 0) return;
@@ -127,6 +131,14 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
     g.fillRect(0, Math.round(mid), width, 1);
 
     // Waveform, one column per pixel.
+    let keptFill: string | CanvasGradient = color ?? COLORS.waveIn;
+    if (color === ACCENT_WAVE) {
+      const grad = g.createLinearGradient(0, 0, width, 0);
+      grad.addColorStop(0, '#ff7a59');
+      grad.addColorStop(0.5, '#ff4f8b');
+      grad.addColorStop(1, '#8b5cf6');
+      keptFill = grad;
+    }
     if (peaks && peaks.max.length > 0) {
       const n = peaks.max.length;
       const inX0 = xOf(clip.start);
@@ -144,7 +156,7 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
         const y1 = mid - lo * (waveH / 2) * 0.95;
         const t = (x / width) * duration;
         const kept = x >= inX0 && x <= inX1 && !removed.some((r) => t >= r.start && t <= r.end);
-        g.fillStyle = kept ? (color ?? COLORS.waveIn) : COLORS.waveOut;
+        g.fillStyle = kept ? keptFill : COLORS.waveOut;
         g.fillRect(x, y0, 1, Math.max(1, y1 - y0));
       }
     }
@@ -343,7 +355,7 @@ export function Waveform({ peaks, duration, currentTime, clip, selection, onSeek
       onPointerUp={onPointerUp}
       onPointerLeave={() => !dragRef.current && setHoverHandle(null)}
       onKeyDown={onKeyDown}
-      className="relative w-full touch-none select-none overflow-hidden rounded-md"
+      className="relative w-full touch-none select-none overflow-hidden rounded-xl ring-1 ring-white/[0.06]"
       style={{ height, cursor: hoverHandle ? 'ew-resize' : 'crosshair' }}
     >
       <canvas ref={canvasRef} style={{ width: '100%', height }} className="block" />

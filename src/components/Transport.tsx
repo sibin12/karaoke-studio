@@ -11,7 +11,7 @@ export function PlayButton({ playing, onClick, disabled, size = 'lg' }: { playin
       disabled={disabled}
       aria-label={playing ? 'Pause' : 'Play'}
       title={playing ? 'Pause (Space)' : 'Play (Space)'}
-      className={`grid ${dim} shrink-0 place-items-center rounded-full bg-ink-100 text-ink-950 transition-colors hover:bg-white disabled:bg-ink-700 disabled:text-ink-400`}
+      className={`bg-accent grid ${dim} shrink-0 place-items-center rounded-full text-white shadow-[var(--shadow-glow)] transition duration-200 hover:scale-105 hover:brightness-110 active:scale-95 disabled:bg-none disabled:bg-white/[0.08] disabled:text-ink-400 disabled:shadow-none`}
     >
       {playing ? <PauseIcon width={size === 'lg' ? 20 : 16} height={size === 'lg' ? 20 : 16} /> : <PlayIcon width={size === 'lg' ? 20 : 16} height={size === 'lg' ? 20 : 16} />}
     </button>

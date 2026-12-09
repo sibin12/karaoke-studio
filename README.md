@@ -167,6 +167,19 @@ Lead vocals are usually mixed in the centre of a stereo recording. Basic Karaoke
 
 This **cannot** remove vocals perfectly. Reverb, stereo backing vocals, and any centred instruments in the voice band (often snare, sometimes guitar) are reduced too, and half of every hard-panned instrument leaks into the other side. The UI says this plainly.
 
+## Design
+
+The **"Midnight aurora"** design system lives in `src/index.css`, and its primitives in `src/components/ui.tsx`. Screens compose these rather than styling raw elements, so the whole look can change in one place.
+
+- **Tokens.** Cool near-black neutrals (`ink-*`); a coral → pink → violet accent gradient (`bg-accent`, `text-accent`); teal for success (`tide-*`); amber and red for warnings and errors. Card and control radii and soft ambient shadows (`--shadow-soft`, `--shadow-lift`, `--shadow-glow`) are tokens too.
+- **Surfaces.** `glass` (elevated card), `glass-strong` (hero and main-action areas), `well` (recessed areas such as inputs, segmented controls and the waveform) and `ring-accent` (gradient border).
+- **Primitives.**
+  - `Button`: variants primary (gradient), secondary (glass), subtle, ghost and danger; sizes sm, md and lg.
+  - `Panel`, `PageHeading` (gradient eyebrow, title, description), `Badge`, `Notice`, `ProgressBar` (gradient, with a shimmer when the progress is unknown), `Segmented`, `Field`, `Hint`, `SliderField`.
+  - `sliderFill()`: a gradient track for any range input.
+- **Typography.** Inter Variable for the interface and JetBrains Mono Variable for timecodes. Both are bundled through `@fontsource-variable` (OFL), so no font requests leave the site.
+- **Performance.** The glass look comes from layered translucency over a static ambient background; there is no `backdrop-filter`. The GPU that draws the page also runs the AI, so blur would cost smoothness on phones. The only infinite animations are the indeterminate progress shimmer and the idle "next step" border, and `prefers-reduced-motion` turns animations off.
+
 ## Setup
 
 Requires Node **20.19+** (or 22.12+) and npm.

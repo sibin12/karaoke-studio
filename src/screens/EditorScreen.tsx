@@ -10,7 +10,7 @@ import {
   VolumeIcon,
   WaveIcon,
 } from '../components/icons';
-import { Button, Notice, Panel, ProgressBar, inputClass } from '../components/ui';
+import { Button, Notice, Panel, ProgressBar, inputClass, sliderFill } from '../components/ui';
 import { Waveform } from '../components/Waveform';
 import { videoExportArgs } from '../lib/ffmpeg/commands';
 import { FfmpegCancelledError, cancelFfmpeg, runFfmpeg } from '../lib/ffmpeg/ffmpegClient';
@@ -66,7 +66,7 @@ export function EditorScreen({ state, dispatch, playback, onFile }: Props) {
           {source.format.kind === 'video' && (
             <>
               <LaneLabel>V1</LaneLabel>
-              <div className="relative h-7 rounded bg-ink-900">
+              <div className="relative h-7 rounded bg-black/20">
                 <div
                   className="absolute inset-y-0 rounded border border-tide-400/50 bg-tide-500/20"
                   style={{
@@ -124,7 +124,7 @@ function AudioStatusOverlay({ state }: { state: ProjectState }) {
   }
   if (!body) return null;
   return (
-    <div className="pointer-events-none absolute inset-0 top-[18px] grid place-items-center rounded-md bg-ink-900/80">{body}</div>
+    <div className="pointer-events-none absolute inset-0 top-[18px] grid place-items-center rounded-lg bg-white/[0.03]">{body}</div>
   );
 }
 
@@ -144,7 +144,7 @@ function Preview({
       <Panel className="relative min-h-56 overflow-hidden">
         <audio ref={playback.ref} src={source.url} preload="auto" className="hidden" />
         <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[radial-gradient(ellipse_at_center,rgba(255,107,74,0.12),transparent_65%)] p-6 text-center">
-          <div className={`grid h-20 w-20 place-items-center rounded-2xl bg-ink-750 text-ember-400 ${playback.playing ? 'animate-pulse' : ''}`}>
+          <div className={`grid h-20 w-20 place-items-center rounded-2xl bg-white/[0.07] text-ember-400 ${playback.playing ? 'animate-pulse' : ''}`}>
             <WaveIcon width={36} height={36} />
           </div>
           <p className="max-w-md truncate text-lg font-medium text-ink-100">{baseName(source.file.name)}</p>
@@ -232,7 +232,7 @@ function Transport({ playback, duration, clip }: { playback: Playback; duration:
   const { playing, toggle, seek, currentTime, loop, setLoop, volume, setVolume, muted, setMuted, element } = playback;
   const disabled = !element;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-ink-700/70 px-3 py-2">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/[0.07] px-3 py-2">
       <div className="flex items-center gap-1">
         <IconButton label="Go to in point" onClick={() => seek(clip.start)} disabled={disabled}><SkipBackIcon /></IconButton>
         <button
@@ -240,7 +240,7 @@ function Transport({ playback, duration, clip }: { playback: Playback; duration:
           onClick={toggle}
           disabled={disabled}
           aria-label={playing ? 'Pause' : 'Play'}
-          className="grid h-9 w-9 place-items-center rounded-full bg-ink-100 text-ink-950 transition-colors hover:bg-white disabled:bg-ink-700 disabled:text-ink-400"
+          className="bg-accent grid h-9 w-9 place-items-center rounded-full text-white shadow-[var(--shadow-glow)] transition duration-200 hover:brightness-110 disabled:bg-none disabled:bg-white/[0.08] disabled:text-ink-400 disabled:shadow-none"
         >
           {playing ? <PauseIcon /> : <PlayIcon />}
         </button>
@@ -264,6 +264,7 @@ function Transport({ playback, duration, clip }: { playback: Playback; duration:
           max={1}
           step={0.01}
           value={muted ? 0 : volume}
+          style={sliderFill(muted ? 0 : volume, 0, 1)}
           onChange={(e) => {
             setVolume(Number(e.target.value));
             if (muted) setMuted(false);
@@ -297,8 +298,8 @@ function IconButton({
       aria-pressed={pressed}
       onClick={onClick}
       disabled={disabled}
-      className={`grid h-8 w-8 place-items-center rounded-md transition-colors disabled:text-ink-600 ${
-        pressed ? 'bg-ember-500/15 text-ember-400' : 'text-ink-300 hover:bg-ink-750 hover:text-ink-100'
+      className={`grid h-8 w-8 place-items-center rounded-lg transition-colors disabled:text-ink-600 ${
+        pressed ? 'bg-ember-500/15 text-ember-400' : 'text-ink-300 hover:bg-white/[0.07] hover:text-ink-100'
       }`}
     >
       {children}
@@ -347,7 +348,7 @@ function Inspector({ state, dispatch, currentTime }: { state: ProjectState; disp
           <TimeInput label="In" value={clip.start} onCommit={(t) => dispatch({ type: 'set-clip', clip: { start: t, end: clip.end } })} />
           <TimeInput label="Out" value={clip.end} onCommit={(t) => dispatch({ type: 'set-clip', clip: { start: clip.start, end: t } })} />
         </div>
-        <div className="flex items-center justify-between rounded-md bg-ink-900 px-3 py-2 text-sm">
+        <div className="flex items-center justify-between rounded-lg bg-black/20 px-3 py-2 text-sm">
           <span className="text-ink-400">Length</span>
           <span className="font-mono tabular text-ink-100">{formatTimecode(clip.end - clip.start)}</span>
         </div>
@@ -380,7 +381,7 @@ function Inspector({ state, dispatch, currentTime }: { state: ProjectState; disp
           </p>
         )}
 
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 border-t border-ink-700/70 pt-3 text-xs">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 border-t border-white/[0.07] pt-3 text-xs">
           <dt className="text-ink-400">File</dt>
           <dd className="truncate text-ink-200" title={source.file.name}>{source.file.name}</dd>
           <dt className="text-ink-400">Format</dt>
@@ -410,5 +411,5 @@ function Inspector({ state, dispatch, currentTime }: { state: ProjectState; disp
 }
 
 function Kbd({ children }: { children: string }) {
-  return <kbd className="rounded border border-ink-600 px-1 font-mono text-[10px] text-ink-400">{children}</kbd>;
+  return <kbd className="rounded border border-white/[0.1] px-1 font-mono text-[10px] text-ink-400">{children}</kbd>;
 }

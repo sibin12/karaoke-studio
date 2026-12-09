@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode } from 'react';
 import { CheckIcon, DownloadIcon, RedoIcon, ScissorsIcon, TrashIcon, UndoIcon } from '../components/icons';
 import { PlayButton, TimeReadout } from '../components/Transport';
-import { Button, Hint, Notice, Panel, Segmented, SliderField } from '../components/ui';
+import { Button, Hint, Notice, PageHeading, Panel, Segmented, SliderField } from '../components/ui';
 import { FIX_COLORS, PortionFixes, type CleanState } from '../components/PortionFixes';
-import { Waveform } from '../components/Waveform';
+import { ACCENT_WAVE, Waveform } from '../components/Waveform';
 import { useAbPlayer } from '../lib/audio/useAbPlayer';
 import {
   deleteRange, deleteSegment, editedDuration, extendEnd, extendStart, isUnchanged, keepOnly, outputToSource,
@@ -32,7 +32,7 @@ const CLEAN_MARGIN = 2;
 
 type Version = 'before' | 'after';
 
-const TRACK_COLOR: Record<TrackKey, string> = { karaoke: '#ff8a6a', original: '#c6cbd2', vocals: '#8ce8dc' };
+const TRACK_COLOR: Record<TrackKey, string> = { karaoke: ACCENT_WAVE, original: '#c6cbd2', vocals: '#8ce8dc' };
 
 
 /** Parts of [0, duration] that the edit removes, for drawing. */
@@ -263,21 +263,19 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-3 sm:p-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-[0.2em] text-ember-400">Prepare for competition</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink-100">Get your track performance-ready</h1>
-          <p className="mt-1 text-sm text-ink-400">
-            Nothing changes your file. Every change can be heard first and undone. Your original stays untouched.
-          </p>
-        </div>
-        <div className="flex items-center gap-1">
-          <IconBtn label="Undo (Ctrl+Z)" onClick={() => dispatch({ type: 'prep-undo' })} disabled={prep.past.length === 0}><UndoIcon /></IconBtn>
-          <IconBtn label="Redo (Ctrl+Shift+Z)" onClick={() => dispatch({ type: 'prep-redo' })} disabled={prep.future.length === 0}><RedoIcon /></IconBtn>
-          <Button variant="ghost" onClick={() => dispatch({ type: 'prep-reset' })} disabled={unchanged}>Start over</Button>
-        </div>
-      </header>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
+      <PageHeading
+        eyebrow="Prepare for competition"
+        title="Get your track performance-ready"
+        description="Nothing changes your file. Every change can be heard first and undone. Your original stays untouched."
+        aside={
+          <div className="glass flex items-center gap-1 rounded-full p-1">
+            <IconBtn label="Undo (Ctrl+Z)" onClick={() => dispatch({ type: 'prep-undo' })} disabled={prep.past.length === 0}><UndoIcon /></IconBtn>
+            <IconBtn label="Redo (Ctrl+Shift+Z)" onClick={() => dispatch({ type: 'prep-redo' })} disabled={prep.future.length === 0}><RedoIcon /></IconBtn>
+            <Button variant="ghost" size="sm" className="rounded-full" onClick={() => dispatch({ type: 'prep-reset' })} disabled={unchanged}>Start over</Button>
+          </div>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex items-center gap-1 text-sm text-ink-300">
@@ -303,7 +301,7 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
       </div>
 
       <Panel>
-        <div className="flex flex-wrap items-center gap-3 border-b border-ink-700/70 p-3">
+        <div className="flex flex-wrap items-center gap-3 border-b border-white/[0.07] p-3">
           <PlayButton playing={playing} onClick={() => player.toggle()} />
           <div className="w-56">
             <Segmented<Version>
@@ -345,11 +343,11 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
             Drag the <span className="text-tide-300">teal markers</span> to cut the beginning or end. Drag across the waveform to select a part.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-ink-700/70 p-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] p-3">
           <Button onClick={() => apply(setStart(edit, sourceTime))} title="Remove everything before the playhead">Start here</Button>
           <Button onClick={() => apply(setEnd(edit, sourceTime))} title="Remove everything after the playhead">End here</Button>
           <Button onClick={actions.split} title="Split into two parts at the playhead (S)"><ScissorsIcon /> Split here</Button>
-          <span className="mx-1 hidden h-6 w-px bg-ink-700 sm:block" />
+          <span className="mx-1 hidden h-6 w-px bg-white/[0.1] sm:block" />
           <Button onClick={actions.playSelection} disabled={!selection} title="Play only the selected part">Play selection</Button>
           <Button variant={selection ? 'danger' : 'subtle'} onClick={actions.removeSelection} disabled={!selection} title="Delete the selected part (Delete)">
             <TrashIcon /> Remove selection
@@ -362,7 +360,7 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
           )}
         </div>
         {edit.segments.length > 1 && (
-          <div className="flex flex-col gap-2 border-t border-ink-700/70 p-3">
+          <div className="flex flex-col gap-2 border-t border-white/[0.07] p-3">
             <p className="text-xs text-ink-400">
               Your song is in {edit.segments.length} parts. Tap a part (here or its coloured strip on the waveform) to select it — then play, remove or fix just that part.
             </p>
@@ -370,8 +368,8 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
             {edit.segments.map((s, i) => (
               <span
                 key={`${s.start}-${s.end}`}
-                className={`flex items-center gap-2 rounded-md py-1 pl-2.5 pr-1 text-xs ${
-                  i === activePart ? 'bg-ember-500/15 text-ink-100 ring-1 ring-ember-400' : 'bg-ink-800 text-ink-200'
+                className={`flex items-center gap-2 rounded-lg py-1 pl-2.5 pr-1 text-xs ${
+                  i === activePart ? 'bg-orchid-400/[0.12] text-ink-100 ring-1 ring-orchid-400/60' : 'bg-white/[0.05] text-ink-200 ring-1 ring-white/[0.06]'
                 }`}
               >
                 <span className="h-2.5 w-2.5 rounded-sm" style={{ background: i % 2 ? '#b794f6' : '#4fd1c5' }} />
@@ -467,7 +465,7 @@ export function PrepareScreen({ state, dispatch, go, ai }: Props) {
       <button
         type="button"
         onClick={() => go('export')}
-        className={`flex items-center justify-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-lg font-semibold text-ink-950 transition-colors hover:bg-ember-400 ${nudge('prepared-download')}`}
+        className={`flex items-center justify-center gap-3 rounded-2xl bg-accent px-5 py-4 text-lg font-semibold text-white shadow-[var(--shadow-glow)] transition duration-200 hover:brightness-110 ${nudge('prepared-download')}`}
       >
         <DownloadIcon width={22} height={22} /> Download my {prep.track === 'karaoke' ? 'karaoke' : 'track'}
       </button>
@@ -483,7 +481,7 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
       title={label}
       onClick={onClick}
       disabled={disabled}
-      className="grid h-9 w-9 place-items-center rounded-md text-ink-200 hover:bg-ink-750 disabled:text-ink-600 disabled:hover:bg-transparent"
+      className="grid h-8 w-8 place-items-center rounded-full text-ink-200 transition hover:bg-white/[0.08] disabled:text-ink-600 disabled:hover:bg-transparent"
     >
       {children}
     </button>
@@ -571,7 +569,7 @@ function ChecksPanel({
         ) : (
           <ul className="flex flex-col gap-2">
             {checks.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-signal-amber/30 bg-signal-amber/5 px-3 py-2 text-sm text-ink-200">
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-signal-amber/30 bg-signal-amber/5 px-3 py-2 text-sm text-ink-200">
                 <span>{c.text}</span>
                 {c.fix && (
                   <Button onClick={() => apply(c.fix!.edit)} className="shrink-0">

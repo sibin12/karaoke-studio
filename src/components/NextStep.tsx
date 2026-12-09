@@ -56,8 +56,12 @@ export function StepTracker({ made, downloaded }: { made: boolean; downloaded: b
         <li key={s.label} className="flex items-center gap-2">
           {i > 0 && <span className="h-px w-5 bg-ink-600" aria-hidden="true" />}
           <span
-            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${
-              s.done ? 'bg-tide-500/15 text-tide-300' : i === current ? 'bg-ember-500 text-ink-950' : 'bg-ink-800 text-ink-400'
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium ${
+              s.done
+                ? 'bg-tide-400/[0.1] text-tide-300 ring-1 ring-tide-400/25'
+                : i === current
+                  ? 'bg-accent text-white shadow-[var(--shadow-glow)]'
+                  : 'bg-white/[0.05] text-ink-400 ring-1 ring-white/[0.06]'
             }`}
             aria-current={i === current ? 'step' : undefined}
           >

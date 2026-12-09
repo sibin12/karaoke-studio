@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import { CheckIcon, DownloadIcon, MicOffIcon, ScissorsIcon, SparkIcon, WaveIcon } from '../components/icons';
 import { PlayButton, TimeReadout } from '../components/Transport';
-import { Button, Hint, Notice, Panel, ProgressBar, Segmented, SliderField } from '../components/ui';
-import { Waveform } from '../components/Waveform';
+import { Badge, Button, Hint, Notice, PageHeading, Panel, ProgressBar, Segmented, SliderField, sliderFill } from '../components/ui';
+import { ACCENT_WAVE, Waveform } from '../components/Waveform';
 import { AI_NEEDS, modelVariantFor, type EnvironmentReport } from '../lib/ai/capability';
 import { MDX_INST_HQ4 } from '../lib/ai/model';
 import { useAbPlayer } from '../lib/audio/useAbPlayer';
@@ -155,17 +155,24 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-3 sm:p-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
       <StepTracker made={stems !== null} downloaded={downloaded !== null} />
-      <header className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-[0.2em] text-ember-400">Generate karaoke</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink-100">
-            {!stems ? 'Making your karaoke' : downloaded ? 'Your karaoke is downloaded' : 'Your karaoke is ready — listen, then download'}
-          </h1>
-        </div>
-        <p className="max-w-xs truncate text-sm text-ink-400" title={source.file.name}>{source.file.name}</p>
-      </header>
+      <PageHeading
+        eyebrow="Generate karaoke"
+        title={!stems ? 'Making your karaoke' : downloaded ? 'Your karaoke is downloaded' : 'Your karaoke is ready'}
+        description={
+          !stems
+            ? 'We separate the singer’s voice from the music, right here on your device.'
+            : downloaded
+              ? 'Saved to your downloads. You can still listen, edit or download again.'
+              : 'Have a listen, then download it.'
+        }
+        aside={
+          <p className="max-w-xs truncate rounded-full bg-white/[0.05] px-3 py-1 text-xs text-ink-300 ring-1 ring-white/[0.07]" title={source.file.name}>
+            {source.file.name}
+          </p>
+        }
+      />
 
       {stems && <VersionChoice state={state} dispatch={dispatch} />}
 
@@ -200,7 +207,7 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
         </MethodCard>
 
         <details
-          className="group/basic rounded-xl border border-ink-700/70 bg-ink-900/40 open:border-transparent open:bg-transparent"
+          className="group/basic rounded-2xl border border-white/[0.07] bg-white/[0.03] open:border-transparent open:bg-transparent"
           open={aiUnavailable || ai.status.step === 'failed' || state.stems?.method === 'basic' || undefined}
         >
           <summary className="cursor-pointer list-none px-4 py-3 text-sm text-ink-300 group-open/basic:hidden">
@@ -232,7 +239,7 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
               onChange={(strength) => setBasicOpts({ ...basicOpts, strength })}
               disabled={basicBusy}
             />
-            <details className="rounded-md border border-ink-700 bg-ink-900/60 px-3 py-2 text-sm">
+            <details className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-sm">
               <summary className="cursor-pointer text-ink-300 marker:text-ink-500">More options</summary>
               <div className="mt-3 flex flex-col gap-4 pb-1">
                 <SliderField
@@ -298,8 +305,8 @@ function VersionChoice({ state, dispatch }: { state: ProjectState; dispatch: Dis
   const both = results.ai !== null && results.basic !== null;
   return (
     <div
-      className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 ${
-        stems.method === 'ai' ? 'border-tide-400/40 bg-tide-500/5' : 'border-signal-amber/40 bg-signal-amber/5'
+      className={`flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl px-5 py-3.5 ring-1 ${
+        stems.method === 'ai' ? 'bg-tide-400/[0.06] ring-tide-400/25' : 'bg-signal-amber/[0.07] ring-signal-amber/30'
       }`}
     >
       <p className="text-sm text-ink-200">
@@ -330,17 +337,25 @@ function VersionChoice({ state, dispatch }: { state: ProjectState; dispatch: Dis
 
 function MethodCard({ icon, title, badge, description, active, children }: { icon: ReactNode; title: string; badge: string; description: string; active?: boolean; children: ReactNode }) {
   return (
-    <section className={`flex flex-col gap-4 rounded-xl border bg-ink-850 p-4 sm:p-5 ${active ? 'border-tide-400/60' : 'border-ink-700/70'}`}>
-      <div className="flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-ink-750 text-ember-400">{icon}</span>
+    <section
+      className={`glass flex flex-col gap-5 rounded-[var(--radius-card)] p-5 sm:p-6 ${active ? 'ring-1 ring-tide-400/40' : ''}`}
+    >
+      <div className="flex items-start gap-4">
+        <span
+          className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ${
+            badge === 'Recommended' ? 'bg-accent text-white shadow-[var(--shadow-glow)]' : 'bg-white/[0.07] text-ember-300 ring-1 ring-white/10'
+          }`}
+        >
+          {icon}
+        </span>
         <div className="min-w-0">
-          <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink-100">
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-[-0.01em] text-ink-100">
             {title}
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${badge === 'Recommended' ? 'bg-ember-500/15 text-ember-300' : 'bg-ink-700 text-ink-300'}`}>{badge}</span>
+            <Badge tone={badge === 'Recommended' ? 'accent' : 'neutral'}>{badge}</Badge>
             {active && (
-              <span className="flex items-center gap-1 rounded-full bg-tide-500/15 px-2 py-0.5 text-[11px] font-medium text-tide-300">
+              <Badge tone="success">
                 <CheckIcon width={12} height={12} /> In use
-              </span>
+              </Badge>
             )}
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-ink-300">{description}</p>
@@ -378,7 +393,20 @@ function AiPanel({
     completed: 'Processing completed',
     failed: 'Processing failed',
   };
-  const label = <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-400">{steps[status.step]}</p>;
+  const label = (
+    <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-400">
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${
+          status.step === 'failed' || status.step === 'unavailable'
+            ? 'bg-signal-red'
+            : status.step === 'completed'
+              ? 'bg-tide-400'
+              : 'bg-accent'
+        }`}
+      />
+      {steps[status.step]}
+    </p>
+  );
   const nudge = useNudge();
 
   switch (status.step) {
@@ -409,7 +437,7 @@ function AiPanel({
           {status.warnings.length > 0 && (
             <ul className="list-disc space-y-0.5 pl-5 text-xs text-signal-amber">{status.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           )}
-          <Button variant={hasResult ? 'subtle' : 'primary'} className={`w-full py-2.5 ${nudge('start-ai')}`} onClick={onStart}>
+          <Button variant={hasResult ? 'secondary' : 'primary'} size="lg" className={`w-full ${nudge('start-ai')}`} onClick={onStart}>
             {hasResult ? 'Run AI Karaoke again' : status.cached ? 'Start AI Karaoke' : `Start AI Karaoke · ${formatBytes(downloadSize(env))} one-time download`}
           </Button>
         </div>
@@ -535,7 +563,7 @@ function SmoothnessControl({
   const here = estimate(duration, rests);
   const fastest = estimate(duration, restsFor(0));
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-ink-700 bg-ink-900/60 p-3 text-sm">
+    <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-medium text-ink-100">
           Smoothness <span className="font-normal text-ink-300">· {SMOOTH_NAMES[level]}</span>
@@ -554,6 +582,7 @@ function SmoothnessControl({
         max={MAX_SMOOTH}
         step={1}
         value={level}
+        style={sliderFill(level, 0, MAX_SMOOTH)}
         onChange={(e) => onLevel(Number(e.target.value))}
         aria-label="Smoothness level"
         aria-valuetext={`${SMOOTH_NAMES[level]}, ${rests.pieceGapMs} milliseconds`}
@@ -580,7 +609,7 @@ function SmoothnessControl({
 /** What AI karaoke needs, in plain words, shown before the user starts it. */
 function AiNeeds({ env, cached }: { env: EnvironmentReport | null; cached: boolean }) {
   return (
-    <div className="rounded-lg border border-ink-700 bg-ink-900/60 p-3 text-sm">
+    <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-sm">
       <p className="font-medium text-ink-100">What AI karaoke needs</p>
       <ul className="mt-2 grid gap-1 text-ink-300 sm:grid-cols-2">
         <li>
@@ -620,7 +649,7 @@ function PhoneNotice() {
 
 const TRACK_INFO: Record<TrackKey, { label: string; color: string }> = {
   original: { label: 'Original', color: '#c6cbd2' },
-  karaoke: { label: 'Karaoke', color: '#ff8a6a' },
+  karaoke: { label: 'Karaoke', color: ACCENT_WAVE },
   vocals: { label: 'Vocals only', color: '#8ce8dc' },
 };
 
@@ -655,11 +684,11 @@ function ListenCompare({ state }: { state: ProjectState }) {
   const duration = buffer?.duration ?? 0;
 
   return (
-    <Panel>
-      <div className="flex flex-col gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-3">
+    <Panel strong>
+      <div className="flex flex-col gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-4">
           <PlayButton playing={playing} onClick={() => player.toggle()} />
-          <div className="grid flex-1 grid-cols-3 gap-2" role="radiogroup" aria-label="Which version to hear">
+          <div className="well grid flex-1 grid-cols-3 gap-1 rounded-2xl p-1" role="radiogroup" aria-label="Which version to hear">
             {(['original', 'karaoke', 'vocals'] as TrackKey[]).map((k) => (
               <button
                 key={k}
@@ -670,8 +699,10 @@ function ListenCompare({ state }: { state: ProjectState }) {
                   player.setActive(k);
                   if (!player.playing) player.play();
                 }}
-                className={`rounded-lg border px-2 py-3 text-sm font-medium transition-colors sm:text-base ${
-                  current === k ? 'border-transparent bg-ink-100 text-ink-950' : 'border-ink-600 bg-ink-800 text-ink-200 hover:bg-ink-750'
+                className={`rounded-xl px-2 py-3 text-sm font-medium transition duration-200 sm:text-[15px] ${
+                  current === k
+                    ? 'bg-white/[0.12] text-white shadow-[0_1px_0_rgb(255_255_255/0.1)_inset,0_10px_24px_-12px_rgb(0_0_0/0.9)]'
+                    : 'text-ink-300 hover:bg-white/[0.04] hover:text-ink-100'
                 }`}
               >
                 <span className="hidden sm:inline">Listen to </span>{TRACK_INFO[k].label}
@@ -743,18 +774,18 @@ function DownloadStep({
             type="button"
             onClick={download}
             disabled={busy}
-            className={`flex items-center gap-3 rounded-xl bg-ember-500 px-5 py-4 text-ink-950 transition-colors hover:bg-ember-400 disabled:opacity-70 ${nudge('download')}`}
+            className={`flex items-center gap-3 rounded-2xl bg-accent px-5 py-4 text-white shadow-[var(--shadow-glow)] transition duration-200 hover:brightness-110 disabled:opacity-70 ${nudge('download')}`}
           >
             <DownloadIcon width={24} height={24} className="shrink-0" />
             <span className="text-left">
               <span className="block text-lg font-semibold">{busy ? 'Preparing your file…' : 'Download my karaoke'}</span>
-              <span className="block text-sm text-ink-900">WAV · best quality for competitions · about {formatBytes(wavBytes)}</span>
+              <span className="block text-sm text-white/85">WAV · best quality for competitions · about {formatBytes(wavBytes)}</span>
             </span>
           </button>
           <button
             type="button"
             onClick={onOtherFormats}
-            className="flex flex-col justify-center gap-1 rounded-xl border-2 border-ink-500 bg-ink-800 px-4 py-3 text-left transition-colors hover:border-ember-400 hover:bg-ink-750"
+            className="flex flex-col justify-center gap-1 rounded-2xl border-2 border-white/[0.16] bg-white/[0.05] px-4 py-3 text-left transition-colors hover:border-ember-400 hover:bg-white/[0.07]"
           >
             <span className="text-base font-semibold text-ink-100">Smaller file? Other formats</span>
             <span className="text-sm text-ink-300">MP3, FLAC, M4A · MP3 is about {formatBytes(mp3Bytes)}</span>
@@ -772,7 +803,7 @@ function DownloadStep({
 
   if (finished) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-tide-400/40 bg-tide-500/5 p-5 text-center">
+      <div className="flex flex-col items-center gap-3 rounded-2xl border border-tide-400/40 bg-tide-500/5 p-5 text-center">
         <p className="text-lg font-semibold text-ink-100">Enjoy your performance!</p>
         <p className="text-sm text-ink-300">Your karaoke is saved as {downloaded}.</p>
         <div className="flex flex-wrap justify-center gap-2">
@@ -784,7 +815,7 @@ function DownloadStep({
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-tide-400/40 bg-tide-500/5 p-5">
+    <div className="flex flex-col gap-4 rounded-2xl border border-tide-400/40 bg-tide-500/5 p-5">
       <p className="flex items-center gap-2 text-base font-semibold text-tide-300">
         <CheckIcon /> Done! {downloaded} is in your downloads.
       </p>

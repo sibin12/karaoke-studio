@@ -143,13 +143,13 @@ export function PortionFixes({ state, edit, selection, apply, onRemoveMoreVoice,
         )}
 
         {edit.fixes.length > 0 && (
-          <div className="flex flex-col gap-2 border-t border-ink-700/70 pt-3">
+          <div className="flex flex-col gap-2 border-t border-white/[0.07] pt-3">
             <span className="text-xs font-medium text-ink-300">Fixes on parts of the song</span>
             <ul className="flex flex-col gap-1.5">
               {edit.fixes.map((fix) => {
                 const problem = fixProblem(state, fix);
                 return (
-                  <li key={fix.id} className="flex items-center gap-2 rounded-md bg-ink-900 py-1 pl-2 pr-1 text-sm">
+                  <li key={fix.id} className="flex items-center gap-2 rounded-lg bg-black/20 py-1 pl-2 pr-1 text-sm">
                     <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: FIX_COLORS[fix.kind] }} />
                     <button type="button" className="min-w-0 flex-1 truncate text-left text-ink-200 hover:text-ink-100" onClick={() => onSelectFix(fix)}>
                       <span className="font-mono text-xs tabular text-ink-400">{short(fix.start)}–{short(fix.end)}</span> {describeFix(fix)}
@@ -177,7 +177,7 @@ export function PortionFixes({ state, edit, selection, apply, onRemoveMoreVoice,
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-ink-700 bg-ink-900/50 p-3">
+    <div className="flex flex-col gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
       <span className="text-sm font-medium text-ink-100">{title}</span>
       {children}
     </div>

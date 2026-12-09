@@ -65,53 +65,68 @@ export default function App() {
   return (
     <NudgeProvider target={nudgeTarget}>
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-ink-700/70 bg-ink-900 px-3 py-2 sm:px-4">
-        <div className="flex items-center gap-2">
-          <Logo />
-          <span className="text-sm font-semibold tracking-tight text-ink-100">Karaoke Studio</span>
-        </div>
-
-        <nav aria-label="Workflow" className="order-3 w-full overflow-x-auto sm:order-none sm:w-auto">
-          <ol className="flex items-center gap-1">
-            {steps.map((step, i) => {
-              const active = state.screen === step.id;
-              const enabled = step.id === 'home' || hasSource;
-              return (
-                <li key={step.id}>
-                  <button
-                    type="button"
-                    disabled={!enabled}
-                    aria-current={active ? 'step' : undefined}
-                    onClick={() => dispatch({ type: 'go', screen: step.id })}
-                    className={`flex items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:text-ink-600 ${
-                      active ? 'bg-ink-750 text-ink-100' : 'text-ink-300 hover:text-ink-100'
-                    }`}
-                  >
-                    <span className={`font-mono text-[11px] ${active ? 'text-ember-400' : 'text-ink-500'}`}>{i + 1}</span>
-                    {step.label}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-
-        {state.source && (
-          <div className="ml-auto flex min-w-0 items-center gap-2">
-            <span className="hidden max-w-56 truncate text-xs text-ink-400 md:block" title={state.source.file.name}>
-              {state.source.file.name}
+      <header className="relative z-30 shrink-0 border-b border-white/[0.06] bg-ink-950/60">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+          <button type="button" onClick={() => go('home')} className="flex items-center gap-2.5" aria-label="Karaoke Studio home">
+            <Logo />
+            <span className="text-[15px] font-semibold tracking-[-0.01em] text-ink-100">
+              Karaoke <span className="text-accent">Studio</span>
             </span>
-            <button
-              type="button"
-              onClick={close}
-              className="grid h-7 w-7 place-items-center rounded-md text-ink-400 hover:bg-ink-750 hover:text-ink-100"
-              aria-label="Close file"
-              title="Close file"
-            >
-              <CloseIcon />
-            </button>
-          </div>
-        )}
+          </button>
+
+          <nav aria-label="Workflow" className="order-3 -mx-1 w-full overflow-x-auto sm:order-none sm:mx-0 sm:w-auto">
+            <ol className="flex items-center gap-1 px-1 sm:px-0">
+              {steps.map((step, i) => {
+                const active = state.screen === step.id;
+                const enabled = step.id === 'home' || hasSource;
+                return (
+                  <li key={step.id}>
+                    <button
+                      type="button"
+                      disabled={!enabled}
+                      aria-current={active ? 'step' : undefined}
+                      onClick={() => dispatch({ type: 'go', screen: step.id })}
+                      className={`flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition duration-200 disabled:cursor-not-allowed disabled:text-ink-600 ${
+                        active
+                          ? 'bg-white/[0.09] text-ink-100 shadow-[0_1px_0_rgb(255_255_255/0.08)_inset]'
+                          : 'text-ink-300 hover:bg-white/[0.04] hover:text-ink-100'
+                      }`}
+                    >
+                      <span
+                        className={`grid h-5 w-5 place-items-center rounded-full font-mono text-[10px] ${
+                          active ? 'bg-accent text-white' : 'bg-white/[0.06] text-ink-400'
+                        }`}
+                      >
+                        {i + 1}
+                      </span>
+                      {step.label}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+
+          {state.source && (
+            <div className="ml-auto flex min-w-0 items-center gap-2">
+              <span
+                className="hidden max-w-56 truncate rounded-full bg-white/[0.05] px-3 py-1 text-xs text-ink-300 ring-1 ring-white/[0.06] md:block"
+                title={state.source.file.name}
+              >
+                {state.source.file.name}
+              </span>
+              <button
+                type="button"
+                onClick={close}
+                className="grid h-8 w-8 place-items-center rounded-full text-ink-400 transition hover:bg-white/[0.07] hover:text-ink-100"
+                aria-label="Close file"
+                title="Close file"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -154,9 +169,16 @@ export default function App() {
 
 function Logo() {
   return (
-    <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="#ff6b4a" />
-      <path d="M9 20v-8M13 23V9M17 19v-6M21 22v-12M25 18v-4" stroke="#0b0c0e" strokeWidth="2.4" strokeLinecap="round" />
+    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" className="drop-shadow-[0_4px_14px_rgb(255_79_139/0.45)]">
+      <defs>
+        <linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ff7a59" />
+          <stop offset="0.55" stopColor="#ff4f8b" />
+          <stop offset="1" stopColor="#8b5cf6" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="9" fill="url(#logo-g)" />
+      <path d="M9 20v-8M13 23V9M17 19v-6M21 22v-12M25 18v-4" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
     </svg>
   );
 }
