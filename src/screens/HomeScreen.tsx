@@ -142,11 +142,6 @@ export function HomeScreen({ source, onFile, onIntent, go, youtubeId, onYouTube 
 
       <SongFileHelp />
 
-      <p className="flex items-start justify-center gap-2 text-center text-sm text-ink-400">
-        <LockIcon className="mt-0.5 shrink-0 text-tide-400" />
-        Your files stay on this device. Nothing is uploaded, and nothing is kept after you close the tab.
-      </p>
-
       <section className="glass rounded-[var(--radius-card)]">
         <button
           type="button"

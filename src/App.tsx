@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Footer } from './components/Footer';
 import { InstallButton, InstallPrompt } from './components/InstallPrompt';
 import { NudgeProvider, type NudgeTarget } from './components/NextStep';
 import type { AudioFormat } from './lib/ffmpeg/commands';
@@ -165,6 +166,8 @@ export default function App() {
         ) : (
           <ExportScreen state={state} onDownloaded={setDownloaded} initialFormat={exportFormat} />
         )}
+        {/* The video editor fills the screen, so it has no footer. */}
+        {!(state.screen === 'video' && state.source) && <Footer compact={state.screen !== 'home' && state.source !== null} />}
       </main>
 
     </div>

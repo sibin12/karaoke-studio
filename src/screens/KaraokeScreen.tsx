@@ -292,11 +292,7 @@ export function KaraokeScreen({ state, dispatch, ai, go, downloaded, onDownloade
         )}
       </div>
 
-      <MoreText lines={1} className="text-xs leading-relaxed text-ink-500">
-        Your audio is processed on this device and never uploaded. AI model: {MDX_INST_HQ4.name} (
-        {formatBytes(downloadSize(ai.env))}, downloaded once from this site and stored in your browser). {MDX_INST_HQ4.credit}{' '}
-        Licence: {MDX_INST_HQ4.license}.
-      </MoreText>
+
     </div>
   );
 }
